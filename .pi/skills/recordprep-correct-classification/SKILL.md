@@ -54,8 +54,33 @@ verification if the selected agent cannot read an image: leave it unresolved.
    Missing dates alone do not establish a false minute. Verify hearing
    openings rather than treating a volume cover or recurring heading as a hearing.
    Explicitly inspect the worklist's RT transition checks: a body after a cover or
-   index may be a missed start, and consecutive starts may be either a false
-   continuation marker or two genuine short hearings. Adjacency alone never decides.
+   index may be a missed start. When consecutive pages are both marked as hearing
+   starts, inspect whether the second page merely continues the first page's opening
+   appearances, introductory exchanges or other proceedings, rather than opening a
+   distinct hearing. Continuing appearances or introductory dialogue on page two
+   do not make it another first page. If the first page is the genuine opening and
+   the second is a continuation, keep the first page's RT_body_first_page marker;
+   change the second to RT_body and remove its incorrectly assigned hearing date
+   in the same proposal. Preserve both starts when the images establish two genuine
+   short hearings. Adjacency or matching dates alone never justifies merging them.
+   Do not limit hearing checks to those transitions: missed starts can occur inside
+   uninterrupted stretches of RT_body pages, with no intervening cover, index,
+   certificate or blank page. A continued or further hearing on another date can
+   open with the same case, parties and unresolved issue and continuous pagination.
+   Look for fresh session identification plus calling the matter, spoken appearances
+   or an announcement of why the court is convened; distinguish these openings from
+   an ordinary return after a recess, a new witness or repeated running headers.
+   During this existing pass, locate reporter session indexes among RT_index pages
+   in the classification blocks. When available, compare the listed sessions with
+   the classified hearing starts. Use discrepancies to target opening-page text and
+   images and their immediate neighbors, not a whole-transcript or image sweep.
+   An index is a navigation aid, not automatic authority: its printed page references
+   need not equal bundle filenames, and dates/entries can be wrong or incomplete.
+   Verify the actual opening image before proposing a start or date; never create a
+   hearing solely from an index entry. If a listed session cannot be located or its
+   opening remains ambiguous, retain a specific unresolved finding instead of
+   inventing a boundary. A missing index does not imply there are no missed starts;
+   use targeted opening/ending text clues found during the ordinary review.
    If you recover a missed hearing start, also extract its date from the opening
    image under the supplied hearing-date rules: Dates already ran before this review.
    Leave genuinely unreadable dates unresolved; do not invent one.

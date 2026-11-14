@@ -74,6 +74,42 @@ then extracts their own first-page titles using the practice-neutral Source titl
 naming approach. The category name is only the missing-title fallback. See [report naming](dependency-report-naming.md);
 this catalog change never enters Basic or first-page prompts.
 
+### Adjacent and continued hearing openings
+
+Advanced checks every eligible RT_body page independently, including openings
+immediately after another hearing with no cover, index, certificate, blank page or
+numbering reset. A continued/further hearing on another date can be a distinct
+opening despite the same case, parties and unresolved issue. Fresh session
+identification plus calling the matter, spoken appearances or introductory dialogue
+is affirmative evidence, not a checklist of mandatory fields. Ordinary recess
+resumptions, new witnesses, topic changes, repeated running headers and dates
+mentioned within testimony do not by themselves establish a start. The single-page
+classifier never needs to infer or compare an unseen preceding page.
+
+The existing agent-correction pass also checks for starts inside uninterrupted
+body runs. Available reporter session indexes guide a comparison with classified
+starts; printed references are not assumed to equal bundle filenames. Confirm the
+actual opening image and recover its date under the existing date rules. Missing,
+wrong or ambiguous index entries are not automatic boundaries; unresolved material
+discrepancies stay explicit. No extra review pass, model switch, source-text scan
+heuristic or automatic split was introduced.
+
+This hearing-only refinement retains recognition-v5's identity and changes only
+its active hearing-start clues and task wording. Advanced fingerprints change;
+Basic, Dates, Names, historical recognition-v1–v4 and saved outputs are untouched.
+The correction runner already fingerprints its skill and supplied recognition
+rules. To adopt this refinement, explicitly run Advanced → Dates → Names → Agent
+correction and affected downstream stages; Basic need not rerun when its labels
+are sound. Existing bundles, badges and Resume are not silently invalidated.
+
+Focused tests cover delivered guidance, stage-local fingerprints and a synthetic
+inside-body correction through publication/range selection. The eight fictional
+positive/negative cases in `tests/fixtures/hearing-openings-fictional.json` are an
+evaluation inventory, not a passing model benchmark: render only each `visible`
+page for a future explicitly authorized vision-model comparison; do not supply
+expected answers or evaluator-only neighboring context. Offline tests establish
+contracts, not model accuracy. No paid model evaluation is part of this change.
+
 ### Actual minutes versus separate orders
 
 A prominent Minute Order/minutes heading is strong evidence, not compulsory.

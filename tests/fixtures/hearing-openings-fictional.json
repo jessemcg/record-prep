@@ -1,0 +1,43 @@
+[
+  {
+    "id": "adjacent-later-date",
+    "expected_first_page": "yes",
+    "visible": "CASE 47. IN RE ROWAN. HARBOR CITY, SEPTEMBER 18, 2031, P.M. DEPARTMENT 3. JUDGE LEE. APPEARANCES: Counsel Vale and Reed. THE COURT: Calling case 47. Please state your appearances. MS. VALE: Vale for petitioner. We are here for the continued evidentiary hearing.",
+    "context_for_evaluator_only": "The preceding hearing ends on the immediately previous page. No divider; the same reporter and continuous page numbers. Do not supply this context to the single-page classifier."
+  },
+  {
+    "id": "opening-without-caption",
+    "expected_first_page": "yes",
+    "visible": "THE COURT: Calling the matter of State versus North for today's sentencing hearing. Counsel, please state your appearances for the record. MR. REED: Reed for the defendant. MS. VALE: Vale for the State. THE COURT: Good morning."
+  },
+  {
+    "id": "further-hearing-same-issue",
+    "expected_first_page": "yes",
+    "visible": "CASE 82. OCTOBER 9, 2032. A.M. COURTROOM 6. THE COURT: Case 82, North versus West. Appearances, please. MS. VALE: Vale for West. MR. REED: Reed for North. THE COURT: We are here for a further hearing on the motion. Evidence closed at the prior hearing; today we will hear argument."
+  },
+  {
+    "id": "recess-resumption",
+    "expected_first_page": "no",
+    "visible": "(A brief recess was taken.) THE COURT: Back on the record. The witness remains under oath. Counsel, continue your cross-examination. Q: Before the break, you described the second delivery. A: Yes."
+  },
+  {
+    "id": "repeated-running-header",
+    "expected_first_page": "no",
+    "visible": "STATE v. NORTH — OCTOBER 9, 2032 — DEPT. 6 — PAGE 244. Q: And then what happened? A: I returned to the office. Q: Had you already signed the receipt? A: No."
+  },
+  {
+    "id": "new-witness",
+    "expected_first_page": "no",
+    "visible": "THE COURT: The witness is excused. Call your next witness. MS. VALE: The State calls Jordan Lake. (The witness was sworn.) DIRECT EXAMINATION. Q: Please state your name. A: Jordan Lake."
+  },
+  {
+    "id": "date-in-testimony",
+    "expected_first_page": "no",
+    "visible": "Q: What happened on October 9, 2032? A: We attended a further hearing. The judge asked everyone to state their appearances. Q: What did you do afterward? A: I went home."
+  },
+  {
+    "id": "continuation-and-future-setting",
+    "expected_first_page": "no",
+    "visible": "THE COURT: For those reasons, the objection is sustained. We cannot finish today. This hearing is continued to November 6 for the remaining arguments. Counsel must return at nine. (Proceedings concluded.)"
+  }
+]

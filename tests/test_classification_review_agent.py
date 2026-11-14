@@ -180,6 +180,38 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(result[4]['page_type'],'RT_body_first_page')
         self.assertEqual(raw.read_bytes(),before)
 
+    def test_inside_body_hearing_recovery_splits_range_and_preserves_names_inputs(self):
+        from recordprep.classification_files import names
+        self.output.unlink()
+        raw = self.root / 'classification' / names('names')[0]
+        rows = [{'file_name': f'{i:04d}.txt', 'page_type': kind} for i, kind in enumerate(
+            ['RT_index', 'RT_body_first_page', 'RT_body', 'RT_body', 'RT_body'], 1)]
+        rows[1]['date'] = 'September 11, 2031'
+        raw.write_text(''.join(json.dumps(row) + '\n' for row in rows))
+        before = raw.read_bytes()
+        keyed = {row['file_name']: row for row in rows}
+        # No cover/index transition hint identifies page four: the ordinary
+        # correction pass can still repair a consequential inside-body start.
+        self.assertEqual(review.prioritized_worklist(keyed)['priority_1_rt_transition_checks'], [])
+        self.assertEqual([(d['start'], d['end']) for d in review.selected_documents(keyed)],
+                         [('0002.txt', '0005.txt')])
+        change = {'file_name': '0004.txt', 'before': {'page_type': 'RT_body', 'date': None},
+                  'after': {'page_type': 'RT_body_first_page', 'date': 'September 18, 2031'},
+                  'impact': 'missed_document',
+                  'reason': 'A fresh dated session block, call of the case and spoken appearances open the continued hearing.',
+                  'evidence': ['0003.txt', '0004.txt']}
+        guard, ref, candidate, _, _ = self.prepared([change])
+        self.assertEqual(review.publish(self.root, self.project, guard, ref, candidate), (1, 0))
+        result = [json.loads(line) for line in
+                  (self.root / 'classification' / names('final')[0]).read_text().splitlines()]
+        documents = review.selected_documents({row['file_name']: row for row in result})
+        self.assertEqual([(d['start'], d['end'], d['date']) for d in documents],
+                         [('0002.txt', '0003.txt', 'September 11, 2031'),
+                          ('0004.txt', '0005.txt', 'September 18, 2031')])
+        self.assertEqual(raw.read_bytes(), before)
+        self.assertEqual(result[2], rows[2])
+        self.assertEqual(result[4], rows[4])
+
     def test_separate_zero_change_final_and_manual_final_backup_on_retry(self):
         from recordprep.classification_files import require_review, final_paths
         guard,ref,candidate,_,_ = self.prepared()

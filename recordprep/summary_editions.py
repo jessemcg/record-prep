@@ -675,7 +675,15 @@ def _map_links(
                 start += leading
                 end -= trailing
                 window = page_text[start:end]
-            if window == label:
+            # PDF extraction joins visual lines with spaces, including when
+            # Story wraps after a slash or hyphen inside a source word. Compare
+            # whitespace-free text only inside the geometry-selected span; do
+            # not phrase-search elsewhere or tolerate changed content. Store
+            # the actual page substring so sidecar offsets/labels remain exact.
+            if window == label or (
+                bool(label.strip())
+                and "".join(window.split()) == "".join(label.split())
+            ):
                 return (start, end, window)
             return None
 
@@ -702,9 +710,9 @@ def _map_links(
             raise SummaryEditionError(
                 "Record-page link mapping failed: label did not map to exact page text."
             )
-        start, end, _window = resolved
+        start, end, window = resolved
         mapped.setdefault(page_number, []).append(
-            SummaryLinkSpan(label=label, target_page=target, start=start, end=end)
+            SummaryLinkSpan(label=window, target_page=target, start=start, end=end)
         )
 
     for spans in mapped.values():

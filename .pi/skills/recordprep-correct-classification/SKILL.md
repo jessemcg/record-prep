@@ -31,12 +31,19 @@ verification if the selected agent cannot read an image: leave it unresolved.
    Use targeted text to triage uncertain identity against the naming catalog;
    open images when there is a plausible selected-document effect, not to normalize
    every orphan label. Keep concise working notes rather than long repeated analysis.
+   For every `priority_1_interruption_checks` item, open the three listed images
+   together in page order: last included page, possible interruption, next body
+   page. Record a decision even when no change is needed. If the source is
+   unavailable or ambiguous, put the specific question in `unresolved` under
+   the middle filename. A label pattern requires inspection, never a merge.
 2. Protect named reports from premature endings and internal interruptions. A
    table, signature ending, recommendations section or form-like page may continue
    the same report. Inspect continuity of text, internal pagination, report identity
    and opening/ending structure. Do not mechanically fill gaps: separately reproduced
    exhibits, notices and orders can be genuine boundaries. Same title/date does not
-   establish continuity; adjacent and one-page reports can be distinct.
+   establish continuity; adjacent and one-page reports can be distinct. If the
+   report continues through the middle page, correct it to `CT_report`; if a
+   separate document intervenes, preserve that boundary.
 3. Verify consequential starts. A minute order's page two, repeated caption or
    running date must not create another minute order. Distinguish a form from an
    actual clerk/court minute record using the current definitions. Inspect minute
@@ -63,6 +70,11 @@ verification if the selected agent cannot read an image: leave it unresolved.
    change the second to RT_body and remove its incorrectly assigned hearing date
    in the same proposal. Preserve both starts when the images establish two genuine
    short hearings. Adjacency or matching dates alone never justifies merging them.
+   For hearing interruptions, check whether testimony or proceedings continue
+   through the middle page. If so, correct it to `RT_body`. If it really is
+   non-body material, keep it and inspect the following page for a new hearing
+   opening; if confirmed, mark `RT_body_first_page` and check its date. Continuous
+   transcript pagination alone cannot establish that it is the same hearing.
    Do not limit hearing checks to those transitions: missed starts can occur inside
    uninterrupted stretches of RT_body pages, with no intervening cover, index,
    certificate or blank page. A continued or further hearing on another date can
@@ -168,19 +180,24 @@ useful corrections. Python preserves usable results and reports limitations.
 ## Private output
 
 Write JSON to the candidate path supplied by the runner. Do not rewrite entire
-classification files. Schema (all four top-level keys required):
+classification files. Candidate format:
 
 ```json
 {
   "schema_version": 1,
   "reviewed_blocks": ["block-0001"],
   "changes": [],
-  "unresolved": []
+  "unresolved": [],
+  "preserved_interruptions": []
 }
 ```
 
 List every completed worklist block ID exactly once in worklist order. Do not mark
 unread/incomplete blocks reviewed. Finish all blocks before declaring completion.
+For a confirmed interruption boundary requiring no correction, add
+`{"file_name": "0012.txt", "reason": "Source clues showing why the boundary is genuine."}`
+under `preserved_interruptions`, using the middle page's filename. A correction
+in `changes` or a middle-page `unresolved` finding needs no duplicate entry.
 Each change has exactly these keys:
 
 ```json

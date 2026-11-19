@@ -48,7 +48,8 @@ class BestEffortReviewTests(unittest.TestCase):
         self.assertEqual((archive / "review-reads.jsonl").read_bytes(), reads)
         self.assertFalse((archive / "sessions").exists())
         self.assertIn("REVIEW NOTES / LIMITATIONS", review.review_details(saved))
-        self.assertIn("1 review note", review.review_summary(saved))
+        self.assertIn("interruption_review_incomplete", [n['code'] for n in notes])
+        self.assertIn("partial review", review.review_summary(saved))
 
     def test_bad_proposal_does_not_cancel_other_corrections_or_unresolved_findings(self):
         bad = self.false_start()

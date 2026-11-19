@@ -63,6 +63,16 @@ avoids repeatedly rescanning all blocks and prioritizes:
 - Consequential dates/names, following current structural rules and the selected
   naming catalog. Current hearing-notice/service-proof exclusions remain in force.
 
+For a selected hearing or named report ending one intervening page before a
+same-side continuation label, Python lists all three consecutive source pages
+as one priority check, including across metadata-block edges. This replaces
+an overlapping RT cover/index transition hint, not the check for a new hearing.
+The agent must inspect the sources and propose a correction, explain a genuine
+boundary, or flag the middle page as unresolved. The receipt accounts for each
+input check; a missing decision or unconfirmed inspection for a non-ambiguous
+decision marks the review partial and adds a page-specific note. These are
+advisory checks: no automatic bridging, failed publication, or extra model run.
+
 An isolated unnamed document should receive no further taxonomy cleanup or manual
 cleanup finding when it does not hide an eligible document or alter a selected
 document's range. Unnamed starts still end previous reports. Every change and

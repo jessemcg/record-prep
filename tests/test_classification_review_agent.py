@@ -91,6 +91,50 @@ class ReviewTests(unittest.TestCase):
         self.assertTrue(step_outputs_present("correct_classification_agent", self.root))
         self.assertFalse((self.root / review.PENDING).exists())
 
+    def test_hearing_interruption_worklist_crosses_blocks_without_duplicate_transition(self):
+        rows = {f'{i:04}.txt': {'file_name': f'{i:04}.txt', 'page_type': 'RT_cover'} for i in range(1, 83)}
+        for i, kind in [(80, 'RT_body_first_page'), (81, 'RT_index'), (82, 'RT_body')]:
+            rows[f'{i:04}.txt']['page_type'] = kind
+        def checks():
+            return review.prioritized_worklist(rows)['priority_1_interruption_checks']
+        self.assertEqual(checks(), [{'kind': 'hearing', 'start': '0080.txt', 'pages': ['0080.txt', '0081.txt', '0082.txt']}])
+        self.assertFalse(review.prioritized_worklist(rows)['priority_1_rt_transition_checks'])
+        for kind in ('CT_other', 'RT_body_first_page', 'RT_body'):
+            rows['0081.txt']['page_type'] = kind
+            self.assertFalse(checks())
+        del rows['0081.txt']
+        self.assertFalse(checks())
+
+    def test_report_interruption_requires_decision_even_with_all_blocks_and_images_read(self):
+        for key, expected in [(None, 'unreviewed'), ('preserved_interruptions', 'preserved'), ('unresolved', 'unresolved')]:
+            guard, ref, candidate, _, _ = self.prepared()
+            data = json.loads(candidate.read_text())
+            if key:
+                data[key] = [{'file_name': '0002.txt', 'reason': 'Check the separate order between report pages.'}]
+            candidate.write_text(json.dumps(data))
+            review.publish(self.root, self.project, guard, ref, candidate)
+            audit = review.saved_review(self.root)['review']
+            self.assertEqual(audit['interruption_checks'][0]['decision'], expected)
+            self.assertEqual(audit['coverage']['complete'], key is not None)
+            self.assertEqual(self.final_output.read_bytes(), self.output.read_bytes())
+            if key is None:
+                self.assertIn('0002.txt', review.review_details(review.saved_review(self.root)))
+
+    def test_hearing_interruption_allows_either_continuation_or_recovered_start(self):
+        rows = {f'{i:04}.txt': {'file_name': f'{i:04}.txt', 'page_type': kind}
+                for i, kind in enumerate(('RT_body_first_page', 'RT_cover', 'RT_body'), 1)}
+        reads = {str(self.root / 'image_pages' / f'{i:04}.png') for i in range(1, 4)}
+        for page, kind in [('0002.txt', 'RT_body'), ('0003.txt', 'RT_body_first_page')]:
+            change = {'file_name': page, 'before': {'page_type': rows[page]['page_type']},
+                      'after': {'page_type': kind}, 'impact': 'document_identity',
+                      'reason': 'Synthetic source supports this hearing boundary.', 'evidence': list(rows)}
+            data = json.dumps({'schema_version': 1, 'changes': [change]})
+            corrected, audit = review.validate_candidate(data, rows, {}, reads, self.workspace, self.root)
+            corrected, audit = review.retain_effective_changes(rows, corrected, audit)
+            self.assertEqual(audit['interruption_checks'][0]['decision'], 'correction_proposed')
+            self.assertEqual(corrected[page]['page_type'], kind)
+            self.assertEqual(len(audit['changes']), 1)
+
     def test_minute_repairs_survive_and_new_notes_describe_post_correction_only(self):
         # One undated candidate is recoverable; a separate false minute is a form.
         # A newly missed start stays undated and receives the deterministic note.
@@ -489,7 +533,7 @@ class ReviewTests(unittest.TestCase):
         review.publish(self.root,self.project,guard,ref,candidate)
         with patch.object(review,"capture",side_effect=AssertionError("Presentation must not validate current inputs")):
             RecordPrepWindow._refresh_classification_review_result(owner)
-        owner.step_classification_agent_row.set_subtitle.assert_called_with("0 pages corrected · 0 findings need review")
+        owner.step_classification_agent_row.set_subtitle.assert_called_with("0 pages corrected · 0 findings need review · 1 review note · partial review")
         owner._classification_review_button.set_sensitive.assert_called_with(True)
         (self.root / review.RECEIPT).write_text("invalid")
         RecordPrepWindow._refresh_classification_review_result(owner)

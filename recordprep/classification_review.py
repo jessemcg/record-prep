@@ -166,6 +166,24 @@ def selected_documents(rows):
     return sorted(documents, key=lambda d: (d["start"], d["kind"]))
 
 
+def interruption_checks(rows, documents):
+    """Find single-page interruptions of selected ranges, never infer a label."""
+    by_number = {int(Path(name).stem): name for name in rows}
+    checks = []
+    for doc in documents:
+        body = {"report": "CT_report", "hearing": "RT_body"}.get(doc["kind"])
+        if not body:
+            continue
+        end = int(Path(doc["end"]).stem)
+        gap, after = by_number.get(end + 1), by_number.get(end + 2)
+        if not gap or not after or rows[after]["page_type"] != body:
+            continue
+        middle = rows[gap]["page_type"]
+        if middle.startswith(body[:3]) and middle not in (body, body + "_first_page"):
+            checks.append({"kind": doc["kind"], "start": doc["start"], "pages": [doc["end"], gap, after]})
+    return checks
+
+
 def prioritized_worklist(rows):
     """Metadata-only triage hints; the full block scan remains mandatory."""
     documents = selected_documents(rows)
@@ -184,15 +202,19 @@ def prioritized_worklist(rows):
         document["same_date_as_previous_start"] = bool(previous and previous["kind"] == document["kind"]
             and document["date"] and document["date"] == previous["date"])
     ordered = sorted(rows.values(), key=lambda r: int(Path(r["file_name"]).stem))
+    interruptions = interruption_checks(rows, documents)
+    covered_transitions = {c["pages"][2] for c in interruptions if c["kind"] == "hearing"}
     rt_hints = []
     for previous, row in zip(ordered, ordered[1:]):
         if int(Path(row["file_name"]).stem) != int(Path(previous["file_name"]).stem)+1:
             continue
+        if row["file_name"] in covered_transitions:
+            continue  # The interruption check considers a missed start as well as continuity.
         if ((row["page_type"] == "RT_body" and previous["page_type"] in {"RT_cover", "RT_index"})
                 or row["page_type"] == previous["page_type"] == "RT_body_first_page"):
             rt_hints.append({"page": row["file_name"], "neighbors": neighbors(row["file_name"]),
                              "question": "Verify hearing opening/continuation from images; recover the opening date if a missed start is confirmed."})
-    return {"priority_1_rt_transition_checks": rt_hints,
+    return {"priority_1_interruption_checks": interruptions, "priority_1_rt_transition_checks": rt_hints,
             "priority_1_selected_report_boundaries": boundaries,
             "priority_1_hearing_and_minute_starts": starts,
             "priority_2_unnamed_report_starts": sorted((n for n, r in rows.items()
@@ -446,14 +468,48 @@ def validate_candidate(data, rows, contracts, successful_reads, workspace, root)
     if not isinstance(findings, list):
         note("invalid_findings", "The unresolved-findings list was unusable; the raw candidate is archived.")
         findings = []
+    reported_unresolved = set()
     for finding in findings:
         if (isinstance(finding, dict) and isinstance(finding.get("file_name"), str)
                 and finding["file_name"] in rows and isinstance(finding.get("reason"), str)
                 and finding["reason"].strip()):
+            reported_unresolved.add(finding["file_name"])
             audit["unresolved"].append({"file_name": finding["file_name"], "reason": finding["reason"][:2000]})
         else:
             note("unidentified_finding", "An unresolved finding could not be attached to a source page; see the archived candidate.")
+    _audit_interruptions(rows, result, audit, value.get("preserved_interruptions", []), reported_unresolved, successful_reads, root)
     return result, audit
+
+
+def _audit_interruptions(rows, result, audit, preserved, unresolved, reads, root):
+    """Account for each input hint independently of metadata-block coverage."""
+    preserved = {p["file_name"]: p["reason"][:2000] for p in (preserved if isinstance(preserved, list) else [])
+                 if isinstance(p, dict) and isinstance(p.get("file_name"), str)
+                 and isinstance(p.get("reason"), str) and p["reason"].strip()}
+    decisions = audit["interruption_checks"] = []
+    for check in interruption_checks(rows, selected_documents(rows)):
+        _, gap, after = check["pages"]
+        body = rows[after]["page_type"]
+        if result[gap]["page_type"] == body or result[after]["page_type"] == body + "_first_page":
+            decision = "correction_proposed"
+        elif gap in unresolved:
+            decision = "unresolved"
+        elif gap in preserved:
+            decision = "preserved"
+        else:
+            decision = "unreviewed"
+        item = {**check, "decision": decision}
+        if decision == "preserved":
+            item["reason"] = preserved[gap]
+        decisions.append(item)
+        missing = [p for p in check["pages"] if str(root / "image_pages" / (Path(p).stem + ".png")) not in reads]
+        if decision == "unreviewed" or (missing and decision != "unresolved"):
+            reason = ("No decision recorded." if decision == "unreviewed" else "Source inspection unconfirmed.")
+            if missing:
+                reason += " No recorded image read for: " + ", ".join(missing) + "."
+            audit["warnings"].append({"code": "interruption_review_incomplete", "file_name": gap,
+                "reason": f"{check['kind'].title()} starting at {check['start']}, possible interruption at {gap}: {reason}"})
+            audit["coverage"]["complete"] = False
 
 
 def _optional_read(path, limit):

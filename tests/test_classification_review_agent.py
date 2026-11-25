@@ -105,6 +105,24 @@ class ReviewTests(unittest.TestCase):
         del rows['0081.txt']
         self.assertFalse(checks())
 
+    def test_two_page_report_gap_reviews_both_pages_and_keeps_joint_repair(self):
+        self.rows[2] = {'file_name': '0003.txt', 'page_type': 'CT_other'}
+        self.rows[3] = {'file_name': '0004.txt', 'page_type': 'CT_report', 'report_first_page': 'no'}
+        self.output.write_text(''.join(json.dumps(r) + '\n' for r in self.rows))
+        names = [r['file_name'] for r in self.rows[:4]]
+        changes = [dict(self.continuity(), file_name=name, evidence=names) for name in names[1:3]]
+        for count in (1, 2):
+            guard, ref, candidate, _, _ = self.prepared(changes[:count])
+            worklist = json.loads((self.workspace / 'review-worklist.json').read_text())
+            self.assertEqual(worklist['priorities']['priority_1_interruption_checks'],
+                             [{'kind': 'report', 'start': names[0], 'pages': names}])
+            review.publish(self.root, self.project, guard, ref, candidate)
+            audit = review.saved_review(self.root)['review']
+            self.assertEqual([c['decision'] for c in audit['interruption_checks']],
+                             ['correction_proposed', 'unreviewed' if count == 1 else 'correction_proposed'])
+            self.assertEqual(audit['coverage']['complete'], count == 2)
+            self.assertEqual(len(audit['changes']), count)
+
     def test_report_interruption_requires_decision_even_with_all_blocks_and_images_read(self):
         for key, expected in [(None, 'unreviewed'), ('preserved_interruptions', 'preserved'), ('unresolved', 'unresolved')]:
             guard, ref, candidate, _, _ = self.prepared()

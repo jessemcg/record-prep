@@ -31,19 +31,20 @@ verification if the selected agent cannot read an image: leave it unresolved.
    Use targeted text to triage uncertain identity against the naming catalog;
    open images when there is a plausible selected-document effect, not to normalize
    every orphan label. Keep concise working notes rather than long repeated analysis.
-   For every `priority_1_interruption_checks` item, open the three listed images
-   together in page order: last included page, possible interruption, next body
-   page. Record a decision even when no change is needed. If the source is
-   unavailable or ambiguous, put the specific question in `unresolved` under
-   the middle filename. A label pattern requires inspection, never a merge.
+   For every `priority_1_interruption_checks` item, inspect all listed images in page order: last included page,
+   one intervening page (or two for a report), then the next body page. Decide for
+   each intervening page whether it was misclassified. If its source is unavailable
+   or ambiguous, put the specific question in `unresolved` under that filename. A label pattern requires inspection, never a merge.
 2. Protect named reports from premature endings and internal interruptions. A
    table, signature ending, recommendations section or form-like page may continue
    the same report. Inspect continuity of text, internal pagination, report identity
    and opening/ending structure. Do not mechanically fill gaps: separately reproduced
    exhibits, notices and orders can be genuine boundaries. Same title/date does not
-   establish continuity; adjacent and one-page reports can be distinct. If the
-   report continues through the middle page, correct it to `CT_report`; if a
-   separate document intervenes, preserve that boundary.
+   establish continuity; adjacent and one-page reports can be distinct. For a two-page gap, compare all four pages: does the same report title or
+   footer recur, does its internal numbering advance, and does the content carry
+   across each transition? Correct each supported continuation to `CT_report`.
+   The two pages need not have the same outcome: preserve a genuine intervening
+   document or new start even when its neighbor belongs to the original report.
 3. Verify consequential starts. A minute order's page two, repeated caption or
    running date must not create another minute order. Distinguish a form from an
    actual clerk/court minute record using the current definitions. Inspect minute
@@ -196,7 +197,7 @@ List every completed worklist block ID exactly once in worklist order. Do not ma
 unread/incomplete blocks reviewed. Finish all blocks before declaring completion.
 For a confirmed interruption boundary requiring no correction, add
 `{"file_name": "0012.txt", "reason": "Source clues showing why the boundary is genuine."}`
-under `preserved_interruptions`, using the middle page's filename. A correction
+under `preserved_interruptions`, using one entry per preserved intervening page. A correction
 in `changes` or a middle-page `unresolved` finding needs no duplicate entry.
 Each change has exactly these keys:
 

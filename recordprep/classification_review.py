@@ -167,7 +167,7 @@ def selected_documents(rows):
 
 
 def interruption_checks(rows, documents):
-    """Find single-page interruptions of selected ranges, never infer a label."""
+    """Flag one intervening page, or up to two for reports; never infer a label."""
     by_number = {int(Path(name).stem): name for name in rows}
     checks = []
     for doc in documents:
@@ -175,12 +175,20 @@ def interruption_checks(rows, documents):
         if not body:
             continue
         end = int(Path(doc["end"]).stem)
-        gap, after = by_number.get(end + 1), by_number.get(end + 2)
-        if not gap or not after or rows[after]["page_type"] != body:
-            continue
-        middle = rows[gap]["page_type"]
-        if middle.startswith(body[:3]) and middle not in (body, body + "_first_page"):
-            checks.append({"kind": doc["kind"], "start": doc["start"], "pages": [doc["end"], gap, after]})
+        pages = [doc["end"]]
+        max_gap = 2 if doc["kind"] == "report" else 1
+        for offset in range(1, max_gap + 2):
+            name = by_number.get(end + offset)
+            if not name:
+                break
+            kind = rows[name]["page_type"]
+            pages.append(name)
+            if kind == body:
+                if offset > 1:
+                    checks.append({"kind": doc["kind"], "start": doc["start"], "pages": pages})
+                break
+            if not kind.startswith(body[:3]) or kind == body + "_first_page":
+                break
     return checks
 
 
@@ -487,10 +495,12 @@ def _audit_interruptions(rows, result, audit, preserved, unresolved, reads, root
                  if isinstance(p, dict) and isinstance(p.get("file_name"), str)
                  and isinstance(p.get("reason"), str) and p["reason"].strip()}
     decisions = audit["interruption_checks"] = []
-    for check in interruption_checks(rows, selected_documents(rows)):
-        _, gap, after = check["pages"]
+    checks = interruption_checks(rows, selected_documents(rows))
+    for check, gap in ((c, p) for c in checks for p in c["pages"][1:-1]):
+        after = check["pages"][-1]
         body = rows[after]["page_type"]
-        if result[gap]["page_type"] == body or result[after]["page_type"] == body + "_first_page":
+        if (result[gap]["page_type"] in (body, body + "_first_page")
+                or (len(check["pages"]) == 3 and result[after]["page_type"] == body + "_first_page")):
             decision = "correction_proposed"
         elif gap in unresolved:
             decision = "unresolved"
@@ -498,7 +508,7 @@ def _audit_interruptions(rows, result, audit, preserved, unresolved, reads, root
             decision = "preserved"
         else:
             decision = "unreviewed"
-        item = {**check, "decision": decision}
+        item = {**check, "file_name": gap, "decision": decision}
         if decision == "preserved":
             item["reason"] = preserved[gap]
         decisions.append(item)

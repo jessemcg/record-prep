@@ -63,13 +63,14 @@ avoids repeatedly rescanning all blocks and prioritizes:
 - Consequential dates/names, following current structural rules and the selected
   naming catalog. Current hearing-notice/service-proof exclusions remain in force.
 
-For a selected hearing or named report ending one intervening page before a
-same-side continuation label, Python lists all three consecutive source pages
-as one priority check, including across metadata-block edges. This replaces
+For a selected hearing ending one intervening page before a same-side continuation
+label, or a named report ending one or two intervening pages before one, Python
+lists all three or four consecutive source pages as one priority check, including
+across metadata-block edges. This replaces
 an overlapping RT cover/index transition hint, not the check for a new hearing.
 The agent must inspect the sources and propose a correction, explain a genuine
-boundary, or flag the middle page as unresolved. The receipt accounts for each
-input check; a missing decision or unconfirmed inspection for a non-ambiguous
+boundary, or flag uncertainty for each intervening page separately. The receipt
+accounts for each intervening page; a missing decision or unconfirmed inspection for a non-ambiguous
 decision marks the review partial and adds a page-specific note. These are
 advisory checks: no automatic bridging, failed publication, or extra model run.
 

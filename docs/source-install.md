@@ -186,7 +186,7 @@ See [development](development.md) for Jesse's distinct maintained workflow.
 
 ## Removal
 
-For a fresh reinstall, use `recordprep-uninstall --purge` and complete its confirmations. If an earlier uninstall already removed that command, finish with the retained engine:
+For a fresh reinstall, use `recordprep-uninstall --purge` and press **Enter** once after the preview (or **Ctrl+C** to cancel). If an earlier uninstall already removed that command, finish with the retained engine:
 
 ```sh
 /usr/bin/python3 -I "${XDG_DATA_HOME:-$HOME/.local/share}/recordprep/installer/recordprep_maintenance.py" uninstall --purge
@@ -215,10 +215,9 @@ private receipts, locking and durable early maintenance allow safe partial-insta
 recovery. Modified/foreign files, unsafe links/paths or malformed receipts cause refusal,
 not forced replacement. Interrupted installs retain their changes for receipt-checked removal before reinstalling.
 
-Optional purge independently confirms installer-created source and maintenance
-resources by exact path, reports all Git changes/ignored additions/branches/local
-commits, and refuses source deletion containing user records, PDFs/documents or
-personal profile stores. Settings cleanup confirms **only individual application
+Purge lists installer-created source and maintenance resources in the same preview,
+reports Git changes/ignored additions/branches/local commits, and refuses source deletion containing user records, PDFs/documents or
+personal profile stores. Settings cleanup lists and removes **only individual application
 preference files** under an installer-owned settings directory. It never recursively
 deletes the XDG RecordPrep directory; all personal registries/revisions and unfamiliar
 files remain, including nested ones. Pre-existing settings are retained.

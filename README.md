@@ -55,7 +55,7 @@ Close RecordPrep, then run:
 "$HOME/.local/bin/recordprep-uninstall" --purge
 ```
 
-Review the checkout changes and confirm the paths to remove the installer-owned source, preferences and receipt. Personal profiles, case documents, Pi and shared packages stay. Then use **Install** to fetch the current `main`. For an earlier partial removal, see [removal](docs/source-install.md#removal).
+Review what will be deleted, then press **Enter** once to uninstall (or **Ctrl+C** to cancel). No paths to type. Personal profiles, case documents, Pi and shared packages stay. Then use **Install** to fetch the current `main`. For an earlier partial removal, see [removal](docs/source-install.md#removal).
 
 ### Uninstall Pi
 

@@ -219,7 +219,13 @@ class InstallTests(unittest.TestCase):
     def test_purge_preserves_protected_cache_and_permits_fresh_install(self):
         args = self.lifecycle(); m.install(args)
         cache = self.paths['cache']; (cache / 'sample.pdf').write_bytes(b'synthetic')
-        m.uninstall(m.parser().parse_args(['uninstall', '--purge']))
+        prefs = self.paths['config'] / 'config.json'
+        prefs.write_text('{}')
+        with patch.object(m, 'approve') as consent:
+            m.uninstall(m.parser().parse_args(['uninstall', '--purge']))
+        consent.assert_called_once()
+        self.assertEqual(consent.call_args.args[1], '')
+        self.assertFalse(prefs.exists())
         saved, = cache.parent.glob('recordprep-preserved-*/*/sample.pdf')
         self.assertEqual(saved.read_bytes(), b'synthetic')
         self.assertFalse(cache.exists())
@@ -236,8 +242,8 @@ class InstallTests(unittest.TestCase):
         self.data['config_created'] = True; m.marker(root, self.data['installation_id'], self.paths['source'])
         for name in ('config.json', 'pi/settings.json', 'practice-profiles/registry.json', 'practice-profiles/snapshots/accepted/data.json'):
             target = root / name; target.parent.mkdir(parents=True, exist_ok=True); target.write_text('{}')
-        with patch.object(m, 'approve') as consent: m.purge_settings(self.paths, self.data)
-        self.assertEqual(consent.call_count, 2); self.assertFalse((root / 'config.json').exists())
+        self.assertEqual(m.purgeable_settings(self.paths, self.data), [root / 'config.json', root / 'pi/settings.json'])
+        self.assertTrue((root / 'config.json').exists())  # preview is read-only
         self.assertTrue((root / 'practice-profiles/registry.json').exists())
         self.assertTrue((root / 'practice-profiles/snapshots/accepted/data.json').exists())
         self.assertTrue(root.exists())

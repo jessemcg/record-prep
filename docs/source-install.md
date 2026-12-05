@@ -6,7 +6,7 @@ Fresh installations follow `origin/main` on a named `recordprep-install` branch;
 the receipt records the actual commit. The public URL in the [README](../README.md)
 requires the installer files to be published to `main`. Local implementation and
 validation do not establish that the live URL works. There is no release-pin manifest.
-Resume/repair recheck an owned installation without fetching, resetting, cleaning,
+Repair rechecks an owned installation without fetching, resetting, cleaning,
 stashing, silently updating source, or changing its lockfile.
 
 Initial policy: mutable Ubuntu 24.04/26.04 and Fedora 43/44 or compatible derivatives,
@@ -56,7 +56,6 @@ install it through your distro software manager if necessary.
 ```sh
 ./install.sh --dry-run
 ./install.sh --source-dir "$HOME/Applications/RecordPrep source"
-./install.sh --source-dir "$HOME/Applications/RecordPrep source" --resume
 ./install.sh --source-dir "$HOME/Applications/RecordPrep source" --repair
 ```
 
@@ -187,6 +186,14 @@ See [development](development.md) for Jesse's distinct maintained workflow.
 
 ## Removal
 
+For a fresh reinstall, use `recordprep-uninstall --purge` and complete its confirmations. If an earlier uninstall already removed that command, finish with the retained engine:
+
+```sh
+/usr/bin/python3 -I "${XDG_DATA_HOME:-$HOME/.local/share}/recordprep/installer/recordprep_maintenance.py" uninstall --purge
+```
+
+Then rerun the ordinary install command. If an older engine retained a protected cache at the original cache path, inspect it and move it to a new backup location before reinstalling; do not delete protected files.
+
 Close RecordPrep and its children yourself; removal never kills running applications.
 
 ```sh
@@ -201,11 +208,12 @@ recordprep-uninstall --purge --cleanup-packages --cleanup-pi
 Normal removal deletes owned commands, desktop entry/icons, environment, app-managed
 Python/tools and disposable cache. Cache containing protected document/profile
 structures (including upstream sample PDFs) is retained with a warning rather than
-guessed safe to delete. Removal retains source, application settings, personal
+guessed safe to delete. During purge that cache is moved intact to a private
+`recordprep-preserved-*` sibling so a new installation can use the original path. Removal retains source, application settings, personal
 profiles/accepted revisions, case documents, Pi and shared packages. Ownership hashes,
 private receipts, locking and durable early maintenance allow safe partial-install
 recovery. Modified/foreign files, unsafe links/paths or malformed receipts cause refusal,
-not forced replacement. Interrupted installs retain their changes for resume/removal.
+not forced replacement. Interrupted installs retain their changes for receipt-checked removal before reinstalling.
 
 Optional purge independently confirms installer-created source and maintenance
 resources by exact path, reports all Git changes/ignored additions/branches/local
@@ -238,7 +246,7 @@ curl -fsSL https://raw.githubusercontent.com/jessemcg/record-prep/main/scripts/i
 This verifies the original receipt and uses its checkout location, including
 custom source directories and XDG roots. Use the same account and XDG paths as
 at installation. It does not run normal install, sudo, Pi setup, or browser
-setup. `--resume` and `--repair` do not update source.
+setup. `--repair` does not update source.
 
 The installer accepts only clean fast-forwards on its own branch following
 public `main`. Pins, forks, local commits, staged/unstaged edits, ordinary

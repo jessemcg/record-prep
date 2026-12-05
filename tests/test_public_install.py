@@ -164,7 +164,7 @@ class InstallTests(unittest.TestCase):
         self.enter(patch.object(m, 'synchronize', sync))
         return m.parser().parse_args(['install', '--source-dir', str(self.paths['source'])])
 
-    def test_complete_repair_resume_and_optional_pi_failures(self):
+    def test_complete_repair_and_optional_pi_failures(self):
         args = self.lifecycle()
         self.assertEqual(m.install(args), 0); self.assertEqual(self.receipt()['phase'], 'complete')
         self.assertEqual(self.receipt()['source_ref'], 'main')
@@ -187,13 +187,13 @@ class InstallTests(unittest.TestCase):
         # Discovery errors are also outside the application success boundary.
         with patch.object(m, 'offer_pi_install', side_effect=RuntimeError('discovery failed')):
             self.assertEqual(m.install(args), 0)
-        args.resume = True; args.repair = False
+        args.repair = True
         self.assertEqual(m.install(args), 0)
         remove = m.parser().parse_args(['uninstall'])
         self.assertEqual(m.uninstall(remove), 0)
         self.assertTrue(edit.exists()); self.assertTrue(self.paths['config'].exists()); self.assertFalse(self.paths['environment'].exists())
 
-    def test_interrupted_source_can_resume_or_uninstall(self):
+    def test_interrupted_source_can_be_repaired(self):
         args = self.lifecycle(); original = m.execute
         def interrupted(command, **kw):
             if command[:2] == ['git', 'clone']: raise m.MaintenanceError('interrupted download')
@@ -201,7 +201,7 @@ class InstallTests(unittest.TestCase):
         with patch.object(m, 'execute', interrupted):
             with self.assertRaises(m.MaintenanceError): m.install(args)
         self.assertTrue(self.paths['uninstall_command'].exists()); self.assertEqual(self.receipt()['phase'], 'source')
-        args.resume = True; self.assertEqual(m.install(args), 0)
+        args.repair = True; self.assertEqual(m.install(args), 0)
 
     def test_foreign_environment_and_first_cancel_are_preserved(self):
         self.enter(patch.object(m, 'detect_platform', return_value='apt'))
@@ -215,6 +215,15 @@ class InstallTests(unittest.TestCase):
         with patch.object(m, 'approve'), patch.object(m, 'owned_file', side_effect=RuntimeError('stop')):
             with self.assertRaises(RuntimeError): m.install(args)
         self.assertEqual(target.stat().st_ino, inode)
+
+    def test_purge_preserves_protected_cache_and_permits_fresh_install(self):
+        args = self.lifecycle(); m.install(args)
+        cache = self.paths['cache']; (cache / 'sample.pdf').write_bytes(b'synthetic')
+        m.uninstall(m.parser().parse_args(['uninstall', '--purge']))
+        saved, = cache.parent.glob('recordprep-preserved-*/*/sample.pdf')
+        self.assertEqual(saved.read_bytes(), b'synthetic')
+        self.assertFalse(cache.exists())
+        self.assertEqual(m.install(args), 0)
 
     def test_purge_never_removes_documents_or_profile_stores(self):
         for name in ('text_pages/0001.txt', 'image_pages/0001.png', 'nested/input.PDF',

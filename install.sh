@@ -81,7 +81,7 @@ export RECORDPREP_BOOTSTRAP_PACKAGES="${RECORDPREP_BOOTSTRAP_PACKAGES:-} ${boots
 if [[ -f "$root/scripts/recordprep_maintenance.py" ]]; then
   exec python3 -I "$root/scripts/recordprep_maintenance.py" install --payload-root "$root" "$@"
 fi
-# Fresh installs follow origin/main; resume never updates an owned checkout.
+# Fresh installs follow origin/main; repair never updates an owned checkout.
 ref=main
 temporary="$(mktemp -d -t recordprep-bootstrap.XXXXXXXX)"
 trap 'rm -rf -- "$temporary"' EXIT

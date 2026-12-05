@@ -118,6 +118,7 @@ class InstallTests(unittest.TestCase):
             self.assertEqual(env['UV_PROJECT_ENVIRONMENT'], str(self.paths['environment']))
             self.assertNotIn('VIRTUAL_ENV', env); self.assertNotIn('PYTHONPATH', env)
         binary = self.paths['environment'] / 'bin/recordprep'; binary.parent.mkdir(); binary.write_text('synthetic')
+        self.data['phase'] = 'complete'
         self.record()
         def execve(executable, argv, env):
             self.assertEqual(executable, binary); self.assertEqual(argv[-1], 'literal $path')

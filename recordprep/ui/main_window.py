@@ -2846,6 +2846,7 @@ def save_pi_agent_command_setting(command: str) -> None:
     _write_config(config)
 
 
+from recordprep.app_update import add_update_row, settings_draft
 from recordprep.settings_navigation import SettingsNavigation, SettingsSession, close_settings_before_parent, descendants, install_editor_style, round_editor
 
 
@@ -2928,10 +2929,29 @@ class SettingsWindow(Adw.ApplicationWindow):
                         category.add_row(row)
             if group_id in self._command_rows:
                 category.add_row(self._command_rows[group_id])
+        self._app_update = add_update_row(self, self._navigation.home_list.append, self._update_parent, self._update_blocked)
         self._navigation.finish()
         self._toasts = Adw.ToastOverlay()
         self._toasts.set_child(self._navigation.view)
         self.set_content(self._toasts)
+
+    def _update_parent(self):
+        return next((window for window in self.get_application().get_windows() if isinstance(window, RecordPrepWindow)), None)
+
+    def _update_blocked(self):
+        if settings_draft(self):
+            return "Save or discard Model settings changes before restarting."
+        parent = self._update_parent()
+        if parent is None:
+            return "Open the RecordPrep main window before restarting."
+        if (parent._pipeline_running or parent._pi_terminal_active or parent._pi_terminal_pid is not None
+                or parent._local_ocr_server_process is not None):
+            return "Wait for the pipeline and any Pi or OCR work to finish before restarting."
+        if (parent._toc_editor_window is not None or getattr(parent, "_layout_review_dialog", None) is not None
+                or any(window not in (self, parent) and window.get_visible()
+                       for window in self.get_application().get_windows())):
+            return "Finish your work and close TOC, layout review, and Profile settings editors before restarting."
+        return None
 
     def _command_destination(self, group, key, title, scroller, guidance):
         scroller.set_min_content_height(-1)

@@ -82,9 +82,11 @@ class UnifiedSettingsTests(unittest.TestCase):
                 window.set_default_size(width, 720)
                 drain()
                 rows = window._navigation.home_list
-                self.assertEqual([rows.get_row_at_index(i).get_title() for i in range(3)],
-                                 ['OCR', 'Classify', 'Agent'])
-                self.assertIsNone(rows.get_row_at_index(3))
+                self.assertEqual([rows.get_row_at_index(i).get_title() for i in range(4)],
+                                 ['OCR', 'Classify', 'Agent', 'App updates'])
+                self.assertFalse(window._app_update.button.get_sensitive())
+                self.assertIn('GitHub installer', window._app_update.row.get_subtitle())
+                self.assertIsNone(rows.get_row_at_index(4))
                 self.assertFalse(any(isinstance(w, Gtk.Label) and w.get_text() == 'Profile settings'
                                      for w in descendants(window.get_content())))
         # Reopening through the same production action retains the existing model

@@ -144,7 +144,7 @@ class FluidQuotationTests(unittest.TestCase):
         self.assertEqual(hashlib.sha256(mg.EDITORIAL.encode()).hexdigest(), '5f03d3766f25c87d1079cf4144039eef376392b16105429d57604b4bdd828b92')
         # Reviewed skill changes include matching hearing/report structure and shared wording.
         self.assertEqual(hashlib.sha256((ROOT / '.pi/skills/recordprep-synthesize-hearings/SKILL.md').read_bytes()).hexdigest(),
-                         '8a8034864f91a6d96f3e8d63f0b6a4c701406c5e0f10d635202beb7d65f58503')
+                         '032732781bb021e91bd7f6ad89d5a736481a109b46a711abd93bc7e0b51a4fd0')
 
     def test_followup_fidelity_examples_preserve_condition_and_attribution(self):
         text = ' '.join(QUOTATION_INTEGRATION_GUIDANCE.split())

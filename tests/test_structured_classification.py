@@ -257,15 +257,15 @@ class StructuredClassificationTests(unittest.TestCase):
             'hearings-extract': {
                 'component_sha256': '0e28b2e1917718b7a2a07e9a4143ae4d4321ff6e235d2f7147a1cb1eafdb4abd',
                 'prompt_sha256': '0e28b2e1917718b7a2a07e9a4143ae4d4321ff6e235d2f7147a1cb1eafdb4abd',
-                'staged_skill_sha256': '3c214b2bdd260641d8d992312b03bb52394a6d6e2f663cef2b1da80658682492'},
+                'staged_skill_sha256': 'b9fb41d9fe0e3dc161e4c871233d1019b74af07ddd56ebd1f7df1a4946edecd9'},
             'hearings-synthesize': {
                 'component_sha256': 'd32a98fa2ef665ce99a07e5794464a2f9f213d25cc254207ba44cc334ffe1fbf',
                 'prompt_sha256': 'd32a98fa2ef665ce99a07e5794464a2f9f213d25cc254207ba44cc334ffe1fbf',
-                'staged_skill_sha256': '8a8034864f91a6d96f3e8d63f0b6a4c701406c5e0f10d635202beb7d65f58503'},
+                'staged_skill_sha256': '032732781bb021e91bd7f6ad89d5a736481a109b46a711abd93bc7e0b51a4fd0'},
             'reports-synthesize': {
                 'component_sha256': '0a8e4f3bb3bd08cc6063bda4d1263747e5f8635b70155efd07bfcfcb490b0ecd',
                 'prompt_sha256': 'be91cae4966240fa2f912e4b25dff288542448b8ce1783c4a91244434b7fab17',
-                'staged_skill_sha256': '6e6db706f185e4de48268fe6d855211219a0a00e465f35398e239d8ae36f926f'},
+                'staged_skill_sha256': 'c5ef0607e0e15238690fe251b0898f4b058921ab4a6643e94847c83415c033b6'},
             'reports-extract': {
                 'component_sha256': 'a4ca4965b769f7256618640fcb6ec17844450e83e8b940001f683c0f9d354710',
                 'prompt_sha256': '99d0ed45fbe6d67ed15f68bd45cf2ae972d976d532a3606a7f870ced9dec2f86',

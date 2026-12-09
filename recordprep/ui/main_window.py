@@ -2929,11 +2929,38 @@ class SettingsWindow(Adw.ApplicationWindow):
                         category.add_row(row)
             if group_id in self._command_rows:
                 category.add_row(self._command_rows[group_id])
+        skills = Adw.ActionRow(title="RecordPrep Skills")
+        opener = Gtk.Button(label="Open Folder", valign=Gtk.Align.CENTER)
+        opener.update_property([Gtk.AccessibleProperty.LABEL], ["Open RecordPrep Skills Folder"])
+        opener.connect("clicked", self._open_skills)
+        skills.add_suffix(opener)
+        skills.set_activatable_widget(opener)
+        self._navigation.home_list.append(skills)
         self._app_update = add_update_row(self, self._navigation.home_list.append, self._update_parent, self._update_blocked)
         self._navigation.finish()
         self._toasts = Adw.ToastOverlay()
         self._toasts.set_child(self._navigation.view)
         self.set_content(self._toasts)
+
+    def _open_skills(self, _button):
+        folder = (PI_PROJECT_DIR / "skills").absolute()
+        if not folder.is_dir():
+            self._toasts.add_toast(Adw.Toast(title=f"RecordPrep Skills folder not found: {folder}"))
+            return
+
+        def failed(exc):
+            self._toasts.add_toast(Adw.Toast(title=f"Unable to open RecordPrep Skills: {exc.message}"))
+
+        def finished(_source, result):
+            try:
+                Gio.AppInfo.launch_default_for_uri_finish(result)
+            except GLib.Error as exc:
+                failed(exc)
+
+        try:
+            Gio.AppInfo.launch_default_for_uri_async(folder.as_uri(), None, None, finished)
+        except GLib.Error as exc:
+            failed(exc)
 
     def _update_parent(self):
         return next((window for window in self.get_application().get_windows() if isinstance(window, RecordPrepWindow)), None)

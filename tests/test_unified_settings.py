@@ -82,11 +82,14 @@ class UnifiedSettingsTests(unittest.TestCase):
                 window.set_default_size(width, 720)
                 drain()
                 rows = window._navigation.home_list
-                self.assertEqual([rows.get_row_at_index(i).get_title() for i in range(4)],
-                                 ['OCR', 'Classify', 'Agent', 'App updates'])
+                self.assertEqual([rows.get_row_at_index(i).get_title() for i in range(5)],
+                                 ['OCR', 'Classify', 'Agent', 'RecordPrep Skills', 'App updates'])
+                with patch.object(ui.Gio.AppInfo, 'launch_default_for_uri_async') as launch:
+                    rows.get_row_at_index(3).get_activatable_widget().emit('clicked')
+                    self.assertEqual(launch.call_args.args[0], (ui.PI_PROJECT_DIR / 'skills').absolute().as_uri())
                 self.assertFalse(window._app_update.button.get_sensitive())
                 self.assertIn('GitHub installer', window._app_update.row.get_subtitle())
-                self.assertIsNone(rows.get_row_at_index(4))
+                self.assertIsNone(rows.get_row_at_index(5))
                 self.assertFalse(any(isinstance(w, Gtk.Label) and w.get_text() == 'Profile settings'
                                      for w in descendants(window.get_content())))
         # Reopening through the same production action retains the existing model

@@ -275,8 +275,9 @@ case overview → deterministic source map. See `docs/workflow.md`.
   no padding/stitching/truncation/quote quotas. Preserve provenance/negation/attribution;
   useful outliers and unverified matches remain with sanitized warnings. New verification
   uses record_quote_search.py: try the model-reported page, then every other source
-  page individually with Focus-compatible matching. Any hit is Verified; repeated
-  hits are fine, no page joining or semantic/attribution certification. The model's
+  page with Focus-compatible matching. Permit a split phrase only on consecutive
+  pages within one confirmed hearing, with text matched on both pages.
+  Repeated hits are fine; no semantic/attribution certification. The model's
   source scope stays document-local. Preserve reported file_page/hash/offset semantics;
   visible labels say Model-reported file page, with historical grammar still readable.
   quote_search.py retains numeric bridges and ASCII `|`→space normalization
@@ -284,7 +285,7 @@ case overview → deterministic source map. See `docs/workflow.md`.
   controls gutter projection, using pinned vendor copies focus_record_categories.py
   and focus_transcript_reading.py; no display reflow or raw-page rewriting.
   The run-local bounded lazy cache honors Stop; whole-record contents/eligibility
-  bind generation freshness under focus-record-search-1. No global/persistent index,
+  and hearing seam metadata bind generation freshness under focus-record-search-4. No global/persistent index,
   extra model call or read-time relabeling. See docs/quote-search-verification.md. Reports include
   all later/proposed sections but distinguish requests/recommendations from orders.
   See `docs/summary-quotation-policy.md`, `docs/summary-contract-reconciliation.md`.

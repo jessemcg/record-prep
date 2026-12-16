@@ -3,15 +3,17 @@
 ## Meaning of Verified
 
 For new hearing, report and motion digests, **Verified means the quotation produces
-at least one Focus-style phrase-search hit on a source page somewhere in the record**.
+at least one Focus-style phrase-search hit somewhere in the source record**.
 It does not validate the model's reported page, document, speaker or interpretation.
 
 `recordprep/record_quote_search.py` checks the reported page first, then the other
 numbered files in the bundle's `text_pages` inventory, stopping at the first hit.
-Every page is searched individually. There is no cross-page joining, unique-match
-requirement, neighboring-page restriction, new model call or persistent search index.
-Repeated matches are acceptable: Focus can navigate between them. A quotation that
-exists only across a page boundary remains Unverified, consistent with Focus Find.
+Besides individual pages, a phrase can span two consecutive pages of one confirmed
+hearing. Before source-map generation, a unique hearing boundary suffices. Conflicting
+membership, another hearing start or a gap prevents joining. Each side must
+contribute text. Only whitespace is trimmed at the break, so intervening headers
+or footers may prevent a match. Repeated matches are acceptable. No new model
+call or persistent search index is needed.
 Summaries, images, arbitrary filenames and generated prose are not searched.
 
 The extraction model still receives only its authorized document/packet. Existing
@@ -44,7 +46,7 @@ not proof that an intervening number is legally immaterial.
 Each page's own strict hearing classification controls transcript preprocessing,
 regardless of the kind of document currently being summarized. This uses a
 byte-identical vendored Focus `record_categories.py` as `focus_record_categories.py`
-(SHA-256 `5c75dec26412059e88ffe20e867e33ac990bee7cf4f90eaafe5fb1b41b0dd391`),
+(SHA-256 `5df5f8c287e7b1e6b416f834a2302447fb56a548c9c7af42d1687c1fa83175a6`),
 with the canonical RecordPrep `artifacts` paths for transcript numbers, source map,
 and hearing/report/motion/minute boundaries. Conflicting or non-body metadata
 prevents gutter stripping, as in Focus. Verification assumes the canonical bundle
@@ -66,8 +68,9 @@ signatures before reuse and honors Stop between scanned pages. The source reader
 rejects links/special files and bounded-read failures remain failures, not fabricated
 verification results. There are no private-settings writes or source modifications.
 
-Fingerprints include `focus-record-search-1`, the existing `focus-phrase-search-2`
-and a hash of the complete source-page inventory/content plus hearing eligibility.
+Fingerprints include `focus-record-search-4`, the existing `focus-phrase-search-2`
+and a hash of the complete source-page inventory/content plus hearing eligibility,
+physical hearing ranges and start markers.
 A change outside the current document can affect verification and therefore changes
 its generation identity. Normal publication guards continue to reject changed
 inputs. Historical artifacts are never relabeled as current just to reuse them.
@@ -86,7 +89,7 @@ is still diagnosed. Minutes retain their separate structured summary contract.
 ## Validation
 
 `test_record_quote_search.py` covers preferred-page order, off-page hits, repeats,
-no cross-page joining, no summary-file matches, per-page classification, conflicts,
+same-hearing joins, rejected unrelated joins, no summary-file matches, conflicts,
 bounded cache/reuse, source mutation, Stop, unsafe sources, unchanged reported-page
 metadata, historical/new Markdown round trips, and whole-record freshness.
 `test_quote_search.py` and `test_transcript_quote_search.py` retain regex/gutter

@@ -1,6 +1,6 @@
 """Ephemeral record-wide Focus-style phrase verification; no generated index.
 
-Search pages independently. A hit establishes presence, not page attribution,
+Search pages and confirmed hearing seams. A hit establishes presence, not page attribution,
 uniqueness, speaker identity or the truth of the digest's surrounding prose.
 """
 from __future__ import annotations
@@ -12,10 +12,10 @@ import re
 from types import SimpleNamespace
 from typing import Callable
 
-from .focus_record_categories import Category, load_category_index
+from .focus_record_categories import Category, classify_pages, hearing_pages, load_category_inputs
 from .quote_search import build_pattern, preprocess_phrase, prepare_search_page
 
-RECORD_SEARCH_CONTRACT = "focus-record-search-1"
+RECORD_SEARCH_CONTRACT = "focus-record-search-4"
 MAX_CACHE_CHARS = 16 * 1024 * 1024
 
 
@@ -48,10 +48,12 @@ class RecordQuoteSearch:
         )
         # Same strict eligibility as Focus: do not strip a report/table gutter
         # just because the current quote was extracted from a hearing.
-        index = load_category_index(self.layout, self.paths, require_nonconflicting_body=True)
+        transcript, mapping, boundaries = load_category_inputs(self.layout)
+        index = classify_pages(self.paths, transcript, mapping, boundaries)
         self.reading_pages = frozenset(page for page, entry in index.items()
             if entry.category == Category.HEARING and entry.status == 'classified'
             and entry.provenance in {'transcript', 'source_map', 'boundary'})
+        self.hearings = hearing_pages(self.reading_pages, transcript, mapping, boundaries[Category.HEARING])
         self._cache: OrderedDict[int, tuple[tuple[int, ...], str]] = OrderedDict()
         self._cache_chars = 0
 
@@ -89,12 +91,37 @@ class RecordQuoteSearch:
         if not phrase.strip():
             return False
         regex = re.compile(build_pattern(phrase), re.IGNORECASE | re.DOTALL)
-        pages = ([reported_page] if reported_page in self.paths else [])
-        pages.extend(page for page in self.paths if page != reported_page)
-        for number in pages:
+        reported = None
+        if reported_page in self.paths:
             self.check_stop()
-            if regex.search(self._page(number)) is not None:
+            reported = self._page(reported_page)
+            if regex.search(reported):
                 return True
+        # Walk physical order even when the preferred page is the second half.
+        multiword = len(phrase.split()) > 1
+        previous = None
+        for number in self.paths:
+            self.check_stop()
+            if number == reported_page and reported is not None:
+                text, reported = reported, None
+            else:
+                text = self._page(number)
+                if regex.search(text):
+                    return True
+            current = self.hearings.get(number) if multiword else None
+            if not current:
+                previous = None
+                continue
+            if previous and not current.first:
+                prior, page, prior_text = previous
+                if prior + 1 == number and page.span == current.span:
+                    left = prior_text.rstrip()
+                    body = text.lstrip()
+                    seam = len(left)
+                    if any(hit.start() < seam < hit.end() - 1
+                           for hit in regex.finditer(left + '\n' + body)):
+                        return True
+            previous = number, current, text
         return False
 
     def fingerprint(self) -> str:
@@ -102,6 +129,7 @@ class RecordQuoteSearch:
         digest = hashlib.sha256()
         digest.update(RECORD_SEARCH_CONTRACT.encode())
         digest.update(repr(sorted(self.reading_pages)).encode())
+        digest.update(repr(sorted(self.hearings.items())).encode())
         for number, path in self.paths.items():
             self.check_stop()
             raw = _read(path, 16 * 1024 * 1024)

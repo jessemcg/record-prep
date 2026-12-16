@@ -35,7 +35,67 @@ class RecordQuoteSearchTests(unittest.TestCase):
                 self.assertTrue(small.matches(quote, 23))
                 self.assertLessEqual(small._cache_chars, 12)
 
-    def test_no_cross_page_join_no_summary_search_and_duplicates_are_ok(self):
+    def test_hearing_seams_before_and_after_source_map(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            text = root / 'text_pages'
+            artifacts = root / 'artifacts'
+            text.mkdir()
+            artifacts.mkdir()
+            (text / '0001.txt').write_bytes(b'We will return for\r\n')
+            (text / '0002.txt').write_bytes(b'\r\na review tomorrow.')
+            rows = [dict(file_page=n, page_type='RT_body', citation_series_id='R',
+                         citation_label=f'RT {124+n}', transcript_page_number=124+n) for n in (1, 2)]
+            series = [dict(citation_series_id=s, record_type=s+'T') for s in 'RC']
+            numbering = artifacts / 'transcript_page_numbers.json'
+            numbering.write_text(json.dumps(dict(entries=rows, citation_series=series)))
+            boundaries = artifacts / 'hearing_boundaries.json'
+            boundaries.write_text(json.dumps([dict(start_page='0001', end_page='0002')]))
+            quote = 'return for a review'
+            before = search.RecordQuoteSearch(text)
+            for preferred in (1, 2, 99):
+                self.assertTrue(before.matches(quote, preferred))
+            fingerprint = before.fingerprint()
+            boundaries.write_text(json.dumps([dict(start_page=n, end_page=n) for n in (1, 2)]))
+            split = search.RecordQuoteSearch(text)
+            self.assertFalse(split.matches(quote, 2))
+            self.assertNotEqual(fingerprint, split.fingerprint())
+            boundaries.write_text('[]')
+            docs = [dict(id='h', type='hearing', start_page=1, end_page=2)]
+            mapping = artifacts / 'source_map.json'
+            for row in rows:
+                row['document_ids'] = ['h']
+            mapping.write_text(json.dumps(dict(pages=rows, documents=docs, citation_series=series)))
+            after = search.RecordQuoteSearch(text)
+            self.assertTrue(after.matches(quote, 2))
+            self.assertEqual(fingerprint, after.fingerprint())
+            rows[1]['page_type'] = 'RT_body_first_page'
+            mapping.write_text(json.dumps(dict(pages=rows, documents=docs, citation_series=series)))
+            self.assertFalse(search.RecordQuoteSearch(text).matches(quote, 2))
+            rows[1]['page_type'] = 'RT_body'
+            rows[1]['citation_series_id'] = 'C'
+            mapping.write_text(json.dumps(dict(pages=rows, documents=docs, citation_series=series)))
+            self.assertFalse(search.RecordQuoteSearch(text).matches(quote, 1))
+
+    def test_hearing_gaps_and_overlapping_boundaries_do_not_join(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            text = root / 'text_pages'
+            text.mkdir()
+            (root / 'artifacts').mkdir()
+            boundaries = root / 'artifacts/hearing_boundaries.json'
+            ranges = [dict(start_page=1, end_page=3)]
+            boundaries.write_text(json.dumps(ranges))
+            (text / '0001.txt').write_text('return for')
+            (text / '0003.txt').write_text('a review')
+            quote = 'return for a review'
+            self.assertFalse(search.RecordQuoteSearch(text).matches(quote, 1))
+            (text / '0003.txt').rename(text / '0002.txt')
+            self.assertTrue(search.RecordQuoteSearch(text).matches(quote, 2))
+            boundaries.write_text(json.dumps(ranges + [dict(start_page=2, end_page=3)]))
+            self.assertFalse(search.RecordQuoteSearch(text).matches(quote, 1))
+
+    def test_no_unclassified_join_no_summary_search_and_duplicates_are_ok(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             (root / 'text_pages').mkdir()
@@ -132,7 +192,7 @@ class RecordQuoteSearchTests(unittest.TestCase):
 
     def test_focus_classification_mirror_pinned(self):
         self.assertEqual(hashlib.sha256(Path(focus_record_categories.__file__).read_bytes()).hexdigest(),
-                         '5c75dec26412059e88ffe20e867e33ac990bee7cf4f90eaafe5fb1b41b0dd391')
+                         '5df5f8c287e7b1e6b416f834a2302447fb56a548c9c7af42d1687c1fa83175a6')
 
 
 if __name__ == '__main__':

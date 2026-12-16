@@ -110,7 +110,7 @@ class UnifiedSettingsTests(unittest.TestCase):
         self.assertFalse(hasattr(classify, "local_server_switch"))
         self.assertFalse(hasattr(classify, "local_start_command_buffer"))
         for field in (classify.api_url_row, classify.model_row, classify.api_key_row,
-                      classify.workers_row, classify.disable_reasoning_switch):
+                      classify.workers_row, classify.reasoning_row):
             self.assertIsNotNone(field)
         self.assertTrue(all(row.get_margin_start() == 0 and row.get_margin_end() == 0
                             for row in descendants(w._navigation.home_list)
@@ -151,7 +151,10 @@ class UnifiedSettingsTests(unittest.TestCase):
         fields.model_row.set_text("synthetic-vision")
         fields.api_key_row.set_text("synthetic-key")
         fields.workers_row.set_text("4")
-        fields.disable_reasoning_switch.set_active(True)
+        row = fields.reasoning_row
+        self.assertEqual([row.get_model().get_string(i) for i in range(5)],
+                         ["Provider Default", "None", "Low", "Medium", "High"])
+        row.set_selected(3)
         with patch.object(ui, "_start_server") as start, \
              patch.object(ui, "_endpoint_responding") as probe, \
              patch.object(ui, "_stop_server") as stop, \
@@ -172,7 +175,8 @@ class UnifiedSettingsTests(unittest.TestCase):
             self.assertEqual(loaded.model_row.get_text(), "synthetic-vision")
             self.assertEqual(loaded.api_key_row.get_text(), "synthetic-key")
             self.assertEqual(loaded.workers_row.get_text(), "4")
-            self.assertTrue(loaded.disable_reasoning_switch.get_active())
+            self.assertEqual(loaded.reasoning_row.get_selected(), 3)
+            self.assertEqual(self.config['classifier_reasoning_effort'], 'medium')
             self.assertEqual(set(reopened._navigation.pages), {"home", "ocr-command"})
             start.assert_not_called()
             probe.assert_not_called()

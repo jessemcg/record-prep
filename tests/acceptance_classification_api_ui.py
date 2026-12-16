@@ -61,7 +61,7 @@ with tempfile.TemporaryDirectory(prefix="recordprep-api-ui-") as temporary:
         fields.model_row.set_text("synthetic-vision")
         fields.api_key_row.set_text("synthetic-key")
         fields.workers_row.set_text("3")
-        fields.disable_reasoning_switch.set_active(True)
+        fields.reasoning_row.set_selected(2)
         w._local_ocr_widgets.start_command_buffer.set_text("synthetic OCR --slots {slots}")
         w.trigger_save()
         assert w.get_visible()
@@ -76,7 +76,10 @@ with tempfile.TemporaryDirectory(prefix="recordprep-api-ui-") as temporary:
         assert fields.model_row.get_text() == "synthetic-vision"
         assert fields.api_key_row.get_text() == "synthetic-key"
         assert fields.workers_row.get_text() == "3"
-        assert fields.disable_reasoning_switch.get_active()
+        assert fields.reasoning_row.get_selected() == 2
+        w._settings_group_rows['ocr'].set_expanded(False)
+        w._settings_group_rows['classify'].set_expanded(True)
+        drain()
         assert w._prompt_text(w._local_ocr_widgets.start_command_buffer) == "synthetic OCR --slots {slots}"
         print("API fields and OCR command saved/reopened; legacy data unchanged; no server calls", flush=True)
         if os.environ.get("API_SETTINGS_HOLD") == "1":

@@ -15,7 +15,8 @@ preparation is skipped by automatic Resume, never represented as checked zero.
 ## Model connections
 
 Classification uses the configurable vision API URL, model ID and required API key
-in **Model settings → Classify**, with worker count and disable-reasoning controls.
+in **Model settings → Classify**, with worker count and **Reasoning effort**.
+Choose **Provider Default** to omit the reasoning control, **None** to request reasoning off, or **Low**, **Medium**, or **High** to request a specific effort. Support depends on the vision model. The old Disable reasoning switch maps to None when checked and Provider Default when unchecked. This setting applies to basic, advanced, date, and name classification, independently of the Pi Agent. Saving does not rerun classification or rewrite prepared output.
 RecordPrep does not launch, discover or manage a classification server. OCR is the
 only app-owned optional local model; its command editor remains under OCR. Shared
 Pi model selection and Basic → Advanced → Dates → Names → Agent correction are unchanged.

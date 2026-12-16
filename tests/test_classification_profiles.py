@@ -113,7 +113,9 @@ class ClassificationProfileTests(unittest.TestCase):
         worker._run_classifier_jobs = lambda jobs, workers: [function(*args) for function, args in jobs]
         prompts = []
         def response(request, **kwargs):
-            prompt = json.loads(request.data)["messages"][0]["content"]
+            body = json.loads(request.data)
+            self.assertEqual(body.get('reasoning_effort'), self.settings.get('reasoning_effort', 'none'))
+            prompt = body["messages"][0]["content"]
             prompts.append(prompt)
             if "Allowed page_type values:" in prompt:
                 return json.dumps({"page_type": {"report": "CT_report", "minutes": "CT_minute_order"}.get(kind, kind)})
@@ -217,6 +219,7 @@ class ClassificationProfileTests(unittest.TestCase):
                 normalize_classifier({"page_type": value}, kind)
 
     def test_actual_gui_worker_classification_pipeline_uses_frozen_contracts(self):
+        self.settings.update(reasoning_effort='low', disable_reasoning=False)
         self._run_gui_pipeline()
 
     def test_gui_worker_pipeline_accepts_existing_synced_checkpoint_parent(self):

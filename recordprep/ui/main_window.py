@@ -53,6 +53,7 @@ from tabulate import tabulate
 from recordprep import APPLICATION_ID, APPLICATION_NAME
 from recordprep.case_name_prompt import CASE_NAME_PROMPT as DEFAULT_CASE_NAME_PROMPT
 from recordprep.classification import run_classifier_jobs
+from recordprep import classifier_reasoning
 from recordprep.classification_profiles import ClassificationRun, ClassifierResponseError, classifier_prompt
 from recordprep.document_naming import NamingContract
 from recordprep.classifier_prompts import classifier_document
@@ -636,30 +637,13 @@ DEFAULT_SUMMARIZE_MINUTES_PROMPT = _minute_summaries.DEFAULT_MINUTES_PROMPT
 DEFAULT_DISABLE_REASONING = False
 
 
-def _model_looks_kimi(model_id: str) -> bool:
-    normalized = (model_id or "").strip().lower()
-    return "kimi" in normalized or "moonshot" in normalized
-
-
-def _model_looks_deepseek(model_id: str) -> bool:
-    normalized = (model_id or "").strip().lower()
-    return "deepseek" in normalized
-
-
-def _apply_disable_reasoning_to_body(
-    body: dict[str, Any],
-    *,
-    model_id: str,
-    disable_reasoning: bool,
-) -> None:
-    if not disable_reasoning:
-        return
-    if _model_looks_deepseek(model_id):
-        body["reasoning_effort"] = "none"
-    elif _model_looks_kimi(model_id):
-        body["thinking"] = {"type": "disabled"}
-    else:
-        body["reasoning_effort"] = "none"
+def _classifier_connection(settings: dict) -> dict:
+    return {
+        "api_url": settings["api_url"],
+        "model_id": settings["model_id"],
+        "api_key": settings["api_key"],
+        "reasoning_effort": classifier_reasoning.effective_effort(settings),
+    }
 
 
 def _unique_in_order(items: list[str]) -> list[str]:
@@ -1872,8 +1856,6 @@ def load_classifier_settings() -> dict[str, Any]:
     config = _read_config()
     from recordprep.classification_profiles import classifier_model_settings
     model_settings = classifier_model_settings(config)
-    api_url, model_id = model_settings["api_url"], model_settings["model_id"]
-    disable_reasoning = model_settings["disable_reasoning"]
     api_key = str(config.get(CONFIG_KEY_CLASSIFIER_API_KEY, "") or "").strip()
     workers = _read_config_int(
         config,
@@ -1883,13 +1865,11 @@ def load_classifier_settings() -> dict[str, Any]:
     rt_prompt = classifier_document("rt").render()
     ct_prompt = classifier_document("ct").render()
     return {
-        "api_url": api_url,
-        "model_id": model_id,
+        **model_settings,
         "api_key": api_key,
         "prompt": rt_prompt,
         "rt_prompt": rt_prompt,
         "ct_prompt": ct_prompt,
-        "disable_reasoning": disable_reasoning,
         "workers": workers,
     }
 
@@ -1908,7 +1888,7 @@ def save_classifier_settings(
     config[CONFIG_KEY_CLASSIFIER_MODEL_ID] = model_id
     config[CONFIG_KEY_CLASSIFIER_API_KEY] = api_key
     # Retired prompt parameters remain import-compatible, never persisted.
-    config[CONFIG_KEY_CLASSIFIER_DISABLE_REASONING] = bool(disable_reasoning)
+    classifier_reasoning.save_effort(config, "none" if disable_reasoning else "provider-default")
     config[CONFIG_KEY_CLASSIFIER_WORKERS] = _read_config_int(
         {CONFIG_KEY_CLASSIFIER_WORKERS: workers},
         CONFIG_KEY_CLASSIFIER_WORKERS,
@@ -1936,7 +1916,7 @@ def load_advanced_classify_settings() -> dict[str, Any]:
         "minute_prompt": minute_prompt or DEFAULT_ADVANCED_MINUTE_PROMPT,
         "form_prompt": form_prompt or DEFAULT_ADVANCED_FORM_PROMPT,
         "report_first_prompt": classifier_document("first_report").render(),
-        "disable_reasoning": bool(shared.get("disable_reasoning", DEFAULT_DISABLE_REASONING)),
+        **classifier_reasoning.reasoning_settings(classifier_reasoning.effective_effort(shared)),
         "workers": int(shared.get("workers", DEFAULT_CLASSIFIER_WORKERS) or DEFAULT_CLASSIFIER_WORKERS),
     }
 
@@ -1965,7 +1945,7 @@ def load_classify_dates_settings() -> dict[str, Any]:
         "api_key": api_key,
         "hearing_prompt": hearing_prompt,
         "minute_prompt": minute_prompt,
-        "disable_reasoning": bool(shared.get("disable_reasoning", DEFAULT_DISABLE_REASONING)),
+        **classifier_reasoning.reasoning_settings(classifier_reasoning.effective_effort(shared)),
         "workers": int(shared.get("workers", DEFAULT_CLASSIFIER_WORKERS) or DEFAULT_CLASSIFIER_WORKERS),
     }
 
@@ -2003,7 +1983,7 @@ def load_classify_names_settings() -> dict[str, Any]:
         "api_key": api_key,
         "report_prompt": report_prompt or DEFAULT_CLASSIFY_REPORT_NAMES_PROMPT,
         "form_prompt": form_prompt or DEFAULT_CLASSIFY_FORM_NAMES_PROMPT,
-        "disable_reasoning": bool(shared.get("disable_reasoning", DEFAULT_DISABLE_REASONING)),
+        **classifier_reasoning.reasoning_settings(classifier_reasoning.effective_effort(shared)),
         "workers": int(shared.get("workers", DEFAULT_CLASSIFIER_WORKERS) or DEFAULT_CLASSIFIER_WORKERS),
     }
 
@@ -2634,9 +2614,8 @@ class ClassifySettingsWidgets:
     api_url_row: Adw.EntryRow
     model_row: Adw.EntryRow
     api_key_row: Adw.EntryRow
-    disable_reasoning_switch: Gtk.Switch | None = None
+    reasoning_row: Adw.ComboRow | None = None
     workers_row: Adw.EntryRow | None = None
-    disable_reasoning_row: Adw.SwitchRow | None = None
 
 
 @dataclass
@@ -3173,9 +3152,8 @@ class SettingsWindow(Adw.ApplicationWindow):
         api_key_row = self._build_password_row("API Key")
         api_key_row.set_text(settings.get("api_key", ""))
         credentials_group.add(api_key_row)
-        disable_reasoning_switch: Gtk.Switch | None = None
+        reasoning_row: Adw.ComboRow | None = None
         workers_row: Adw.EntryRow | None = None
-        disable_reasoning_row: Adw.SwitchRow | None = None
         if is_classify_basic:
             workers_row = Adw.EntryRow(title="Classification Workers")
             workers_row.set_tooltip_text(
@@ -3186,18 +3164,14 @@ class SettingsWindow(Adw.ApplicationWindow):
                 workers_row.set_input_purpose(Gtk.InputPurpose.NUMBER)
             credentials_group.add(workers_row)
 
-            disable_reasoning_row = Adw.ActionRow(
-                title="Disable reasoning",
-                subtitle="Leave off to use the model's default behavior.",
+            efforts = classifier_reasoning.EFFORTS
+            reasoning_row = Adw.ComboRow(
+                title="Reasoning effort",
+                subtitle="Available levels depend on the vision model.",
+                model=Gtk.StringList.new([level.replace("-", " ").title() for level in efforts]),
             )
-            disable_reasoning_switch = Gtk.Switch()
-            disable_reasoning_switch.set_valign(Gtk.Align.CENTER)
-            disable_reasoning_switch.set_active(
-                bool(settings.get("disable_reasoning", DEFAULT_DISABLE_REASONING))
-            )
-            disable_reasoning_row.add_suffix(disable_reasoning_switch)
-            disable_reasoning_row.set_activatable_widget(disable_reasoning_switch)
-            credentials_group.add(disable_reasoning_row)
+            reasoning_row.set_selected(efforts.index(classifier_reasoning.effective_effort(settings)))
+            credentials_group.add(reasoning_row)
 
         page = Gtk.ScrolledWindow()
         page.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
@@ -3209,9 +3183,8 @@ class SettingsWindow(Adw.ApplicationWindow):
             api_url_row=api_url_row,
             model_row=model_row,
             api_key_row=api_key_row,
-            disable_reasoning_switch=disable_reasoning_switch,
+            reasoning_row=reasoning_row,
             workers_row=workers_row,
-            disable_reasoning_row=disable_reasoning_row,
         )
         return page
 
@@ -3608,8 +3581,8 @@ class SettingsWindow(Adw.ApplicationWindow):
             if widgets is not None:
                 for key, row in (("api_url", widgets.api_url_row), ("model_id", widgets.model_row), ("api_key", widgets.api_key_row)):
                     runtime_config[f"{prefix}_{key}"] = row.get_text().strip()
-                reasoning = widgets.disable_reasoning_switch or widgets.disable_reasoning_row
-                runtime_config[f"{prefix}_disable_reasoning"] = bool(reasoning.get_active()) if reasoning else DEFAULT_DISABLE_REASONING
+                effort = classifier_reasoning.EFFORTS[widgets.reasoning_row.get_selected()]
+                classifier_reasoning.save_effort(runtime_config, effort)
         if classify_basic_widgets:
             widgets = classify_basic_widgets
             try:
@@ -7190,27 +7163,18 @@ class RecordPrepWindow(Adw.ApplicationWindow):
                     self.show_toast,
                     f"Classification basic CT resume: continuing after {ct_last_done}.",
                 )
+            connection = _classifier_connection(shared_settings)
             basic_rt_settings = {
-                "api_url": shared_settings["api_url"],
-                "model_id": shared_settings["model_id"],
-                "api_key": shared_settings["api_key"],
+                **connection,
                 "prompt": shared_settings.get("rt_prompt") or shared_settings.get("prompt"),
                 "profile_snapshot": classification_run.profile, "profile_kind": "rt",
                 "recognition_contract": classification_run.contract,
-                "disable_reasoning": bool(
-                    shared_settings.get("disable_reasoning", DEFAULT_DISABLE_REASONING)
-                ),
             }
             basic_ct_settings = {
-                "api_url": shared_settings["api_url"],
-                "model_id": shared_settings["model_id"],
-                "api_key": shared_settings["api_key"],
+                **connection,
                 "prompt": shared_settings.get("ct_prompt") or shared_settings.get("prompt"),
                 "profile_snapshot": classification_run.profile, "profile_kind": "ct",
                 "recognition_contract": classification_run.contract,
-                "disable_reasoning": bool(
-                    shared_settings.get("disable_reasoning", DEFAULT_DISABLE_REASONING)
-                ),
             }
             workers = self._classifier_worker_count(shared_settings)
             pending_pages: list[tuple[bool, str]] = []
@@ -7338,15 +7302,7 @@ class RecordPrepWindow(Adw.ApplicationWindow):
                 if not file_name:
                     return
                 image_path = _image_path_for_filename(file_name, image_dir)
-                payload = {
-                    "api_url": settings["api_url"],
-                    "model_id": settings["model_id"],
-                    "api_key": settings["api_key"],
-                    "prompt": prompt,
-                    "disable_reasoning": bool(
-                        settings.get("disable_reasoning", DEFAULT_DISABLE_REASONING)
-                    ),
-                }
+                payload = {**_classifier_connection(settings), "prompt": prompt}
                 task = {"RT_body_first_page": "first_hearing", "CT_minute_order_first_page": "first_minute",
                         "CT_form_first_page": "first_form", "CT_report_first_page": "first_report",
                         "CT_motion_first_page": "first_motion"}[updated_type]
@@ -7590,18 +7546,10 @@ class RecordPrepWindow(Adw.ApplicationWindow):
                                 self._classify_image,
                                 (
                                     {
-                                        "api_url": shared_settings["api_url"],
-                                        "model_id": shared_settings["model_id"],
-                                        "api_key": shared_settings["api_key"],
+                                        **_classifier_connection(shared_settings),
                                         "prompt": settings["hearing_prompt"],
                                         "profile_snapshot": classification_run.profile, "profile_kind": "date_hearing",
                                         "recognition_contract": classification_run.contract,
-                                        "disable_reasoning": bool(
-                                            shared_settings.get(
-                                                "disable_reasoning",
-                                                DEFAULT_DISABLE_REASONING,
-                                            )
-                                        ),
                                     },
                                     file_name,
                                     image_path,
@@ -7671,18 +7619,10 @@ class RecordPrepWindow(Adw.ApplicationWindow):
                                 self._classify_image,
                                 (
                                     {
-                                        "api_url": shared_settings["api_url"],
-                                        "model_id": shared_settings["model_id"],
-                                        "api_key": shared_settings["api_key"],
+                                        **_classifier_connection(shared_settings),
                                         "prompt": settings["minute_prompt"],
                                         "profile_snapshot": classification_run.profile, "profile_kind": "date_minute",
                                         "recognition_contract": classification_run.contract,
-                                        "disable_reasoning": bool(
-                                            shared_settings.get(
-                                                "disable_reasoning",
-                                                DEFAULT_DISABLE_REASONING,
-                                            )
-                                        ),
                                     },
                                     file_name,
                                     image_path,
@@ -7857,11 +7797,9 @@ class RecordPrepWindow(Adw.ApplicationWindow):
                         contract = compile_motion_naming(classification_run.profile)
                         if contract.rules:
                             ct_jobs.append((self._classify_image, ({
-                                "api_url": shared_settings["api_url"], "model_id": shared_settings["model_id"],
-                                "api_key": shared_settings["api_key"], "prompt": contract.prompt,
+                                **_classifier_connection(shared_settings), "prompt": contract.prompt,
                                 "profile_snapshot": classification_run.profile, "profile_kind": "motion",
                                 "naming_contract": contract,
-                                "disable_reasoning": bool(shared_settings.get("disable_reasoning", DEFAULT_DISABLE_REASONING)),
                             }, file_name, _image_path_for_filename(file_name, image_dir))))
                             ct_metadata.append((entry, ("name", "motion_name"), True))
                     elif is_report_start and file_name:
@@ -7871,17 +7809,9 @@ class RecordPrepWindow(Adw.ApplicationWindow):
                                 self._classify_image,
                                 (
                                     {
-                                        "api_url": shared_settings["api_url"],
-                                        "model_id": shared_settings["model_id"],
-                                        "api_key": shared_settings["api_key"],
+                                        **_classifier_connection(shared_settings),
                                         "prompt": settings["report_prompt"],
                                         "profile_snapshot": classification_run.profile, "profile_kind": "report",
-                                        "disable_reasoning": bool(
-                                            shared_settings.get(
-                                                "disable_reasoning",
-                                                DEFAULT_DISABLE_REASONING,
-                                            )
-                                        ),
                                     },
                                     file_name,
                                     image_path,
@@ -7896,17 +7826,9 @@ class RecordPrepWindow(Adw.ApplicationWindow):
                                 self._classify_image,
                                 (
                                     {
-                                        "api_url": shared_settings["api_url"],
-                                        "model_id": shared_settings["model_id"],
-                                        "api_key": shared_settings["api_key"],
+                                        **_classifier_connection(shared_settings),
                                         "prompt": settings["form_prompt"],
                                         "profile_snapshot": classification_run.profile, "profile_kind": "form",
-                                        "disable_reasoning": bool(
-                                            shared_settings.get(
-                                                "disable_reasoning",
-                                                DEFAULT_DISABLE_REASONING,
-                                            )
-                                        ),
                                     },
                                     file_name,
                                     image_path,
@@ -8768,11 +8690,7 @@ class RecordPrepWindow(Adw.ApplicationWindow):
                 },
             ],
         }
-        _apply_disable_reasoning_to_body(
-            body,
-            model_id=str(settings["model_id"]),
-            disable_reasoning=bool(settings.get("disable_reasoning", DEFAULT_DISABLE_REASONING)),
-        )
+        body.update(classifier_reasoning.request_controls(settings))
         data = json.dumps(body).encode("utf-8")
         req = urllib.request.Request(settings["api_url"], data=data, headers=headers, method="POST")
         payload = _post_json_with_retries(req, timeout=300, error_label="Classifier request failed")

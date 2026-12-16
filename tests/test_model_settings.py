@@ -77,6 +77,14 @@ class Contract(unittest.TestCase):
         for s in result['inactive_slots']:
             self.assertEqual(s['reason'],'no_named_model_selection');self.assertNotIn('identity',s)
         self.assertEqual(self.config.read_bytes(),before)
+    def test_classification_effort_survives_model_replacement(self):
+        data=json.loads(self.config.read_bytes())
+        data.update(classifier_reasoning_effort='high', classifier_disable_reasoning=True)
+        self.put(self.config,data)
+        self.apply(self.preview())
+        direct=next(s for s in self.call('inspect')['slots'] if s['slot_id']=='classification')
+        self.assertEqual(direct['reasoning']['requested'],'high')
+
     def test_false_string_controls_match_the_owners_supported_normalization(self):
         data=json.loads(self.config.read_bytes())
         if self.package=='email_agent': profiles=data['draft_ai']['model_profiles'][:2]

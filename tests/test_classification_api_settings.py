@@ -5,9 +5,45 @@ from unittest.mock import patch
 
 from recordprep.ui import main_window as ui
 from recordprep.config import save_classifier_settings
+from recordprep import classifier_reasoning as reasoning
+from recordprep.classification_profiles import classifier_model_settings, model_identity
 
 
 class ClassificationApiSettingsTests(unittest.TestCase):
+    def test_effort_round_trip_request_and_checkpoint_identity(self):
+        config = {'classifier_model_id': 'vision', 'classifier_disable_reasoning': True}
+        identities = []
+        for effort in reasoning.EFFORTS:
+            reasoning.save_effort(config, effort)
+            settings = classifier_model_settings(config)
+            identity = model_identity(settings)
+            self.assertNotIn(identity, identities)
+            identities.append(identity)
+            if effort in ('none', 'provider-default'):
+                legacy = classifier_model_settings({'classifier_model_id': 'vision',
+                                                    'classifier_thinking_enabled': effort != 'none'})
+                self.assertEqual(model_identity(legacy), identity)
+                self.assertNotIn('reasoning_effort', identity)
+            expected = {} if effort == 'provider-default' else {'reasoning_effort': effort}
+            with patch.object(ui, '_read_config', return_value=config):
+                for loader in (ui.load_classifier_settings, ui.load_advanced_classify_settings,
+                               ui.load_classify_dates_settings, ui.load_classify_names_settings):
+                    loaded = loader()
+                    self.assertEqual(model_identity(loaded), identity)
+                    self.assertEqual(reasoning.request_controls(ui._classifier_connection(loaded)), expected)
+
+    def test_legacy_precedence_and_kimi(self):
+        config = {'classifier_thinking_enabled': True, 'classifier_disable_reasoning': 'true',
+                  'classifier_model_id': 'moonshot/kimi'}
+        before = config.copy()
+        reasoning.save_effort(config, 'none')
+        self.assertEqual(config, before)
+        self.assertEqual(reasoning.request_controls(classifier_model_settings(config)),
+                         {'thinking': {'type': 'disabled'}})
+        reasoning.save_effort(config, 'low')
+        self.assertEqual(reasoning.request_controls(classifier_model_settings(config)),
+                         {'reasoning_effort': 'low'})
+
     def test_loaders_and_saves_ignore_and_preserve_unknown_legacy_values(self):
         for legacy in (None, False, True, "true"):
             with self.subTest(legacy=legacy):

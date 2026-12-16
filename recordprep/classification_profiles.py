@@ -6,6 +6,7 @@ uses private stage directories and publishes only after selection/input checks.
 from __future__ import annotations
 
 from .paths import application_config_path, resource_root
+from .classifier_reasoning import configured_effort, effective_effort, reasoning_settings
 
 import hashlib
 import json
@@ -87,20 +88,9 @@ def component(profile: ProfileSnapshot | None, stage: str, *, contract=None) -> 
 
 
 def classifier_model_settings(config: dict) -> dict:
-    def boolean(key, default):
-        value = config.get(key, default)
-        if isinstance(value, (bool, int, float)):
-            return bool(value)
-        if isinstance(value, str):
-            if value.strip().lower() in {"1", "true", "yes", "on"}:
-                return True
-            if value.strip().lower() in {"0", "false", "no", "off"}:
-                return False
-        return default
     return {"api_url": str(config.get("classifier_api_url") or "").strip(),
             "model_id": str(config.get("classifier_model_id") or "").strip(),
-            "disable_reasoning": boolean("classifier_disable_reasoning", False) if "classifier_disable_reasoning" in config
-            else not boolean("classifier_thinking_enabled", True)}
+            **reasoning_settings(configured_effort(config))}
 
 
 def load_model_settings(project_dir: Path | None = None) -> dict:
@@ -115,7 +105,7 @@ def load_model_settings(project_dir: Path | None = None) -> dict:
 def model_identity(settings: dict) -> dict:
     # Never persist or hash credentials, editable legacy prose, or host launch commands.
     return {"endpoint_sha256": hashlib.sha256(str(settings.get("api_url") or "").encode()).hexdigest(),
-            "model_id": settings.get("model_id"), "disable_reasoning": settings.get("disable_reasoning")}
+            "model_id": settings.get("model_id"), **reasoning_settings(effective_effort(settings))}
 
 
 def output_names(stage: str) -> tuple[str, str]:

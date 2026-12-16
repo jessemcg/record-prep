@@ -113,7 +113,7 @@ Only explicit Create/Save/Reset publishes current revisions; no private migratio
   with ownership/link/world-write checks; private XDG stores remain strict.
 - Model settings has OCR / Classify / Agent, initially OCR. OCR combines embedded-text
   selection and local model settings, retains command editor/readiness/server/Stop.
-  Classify is API-only: URL, vision model, required key, workers, disable reasoning.
+  Classify is API-only: URL, vision model, required key, workers, reasoning effort (Provider Default / None / Low / Medium / High). Preserve legacy switch semantics and checkpoint identities for equivalent settings.
   Retired local-vision flags are inert unknown data, not launch/slot/credential controls.
   Agent has one shared Pi model/reasoning selection, Pi command and refresh; no per-stage
   overrides. Save effective external `pi/settings.json` or legacy checkout preferences

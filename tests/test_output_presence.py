@@ -25,6 +25,7 @@ OUTPUTS = {
     'find_boundaries': ['artifacts/hearing_boundaries.json', 'artifacts/report_boundaries.json', 'artifacts/minutes_boundaries.json'],
     'correct_boundaries': ['artifacts/hearing_boundaries.json', 'artifacts/report_boundaries.json'],
     'number_transcript_pages': ['artifacts/transcript_page_numbers.json', 'artifacts/transcript_page_number_series.md'],
+    'identify_page_furniture': ['artifacts/page_furniture.json'],
     'build_participant_index': ['artifacts/participant_index.json'],
     'create_hearing_summaries': ['summaries/hearings_sum_Synthetic.txt'],
     'create_motion_summaries': ['summaries/motions_sum_Synthetic.txt'],

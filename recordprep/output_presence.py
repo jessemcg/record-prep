@@ -20,6 +20,7 @@ _FILES = {
     "find_boundaries": ("artifacts/hearing_boundaries.json", "artifacts/report_boundaries.json", "artifacts/minutes_boundaries.json"),
     "correct_boundaries": ("artifacts/hearing_boundaries.json", "artifacts/report_boundaries.json"),
     "number_transcript_pages": ("artifacts/transcript_page_numbers.json", "artifacts/transcript_page_number_series.md"),
+    'identify_page_furniture': ('artifacts/page_furniture.json',),
     "build_participant_index": ("artifacts/participant_index.json",),
     "create_case_overview": ("artifacts/case_overview.md",),
     "build_source_map": ("artifacts/source_map.json",),
@@ -36,6 +37,13 @@ _SUMMARIES = {
     "create_motion_summaries": "motions",
     "create_minute_order_summaries": "minutes",
 }
+
+
+def legacy_furniture_skip(root: Path) -> bool:
+    return (not (root / 'artifacts/page_furniture.json').exists()
+            and not (root / '.recordprep/page-furniture').exists()
+            and any(step_outputs_present(step, root) for step in (
+                'build_participant_index', 'create_case_overview', 'build_source_map', *_SUMMARIES)))
 
 
 def legacy_organization_skip(root: Path) -> bool:

@@ -15,7 +15,11 @@ from typing import Callable
 from .focus_record_categories import Category, classify_pages, hearing_pages, load_category_inputs
 from .quote_search import build_pattern, preprocess_phrase, prepare_search_page
 
-RECORD_SEARCH_CONTRACT = "focus-record-search-4"
+from . import page_furniture_contract as furniture
+from .focus_transcript_reading import search_layout
+from .quote_search import normalize_text_for_search
+
+RECORD_SEARCH_CONTRACT = "focus-record-search-5"
 MAX_CACHE_CHARS = 16 * 1024 * 1024
 
 
@@ -56,6 +60,14 @@ class RecordQuoteSearch:
         self.hearings = hearing_pages(self.reading_pages, transcript, mapping, boundaries[Category.HEARING])
         self._cache: OrderedDict[int, tuple[tuple[int, ...], str]] = OrderedDict()
         self._cache_chars = 0
+        from .page_furniture import read
+        self.decisions = furniture.load(read(self.text_dir.parent), self.paths, self.check_stop)
+
+    def _boundary(self, page, offset):
+        raw = _read(self.paths[page], 16 * 1024 * 1024).decode('utf-8')
+        text = raw.replace('\r\n', '\n').replace('\r', '\n')
+        layout = search_layout(text) if page in self.reading_pages else None
+        return furniture.projected_boundary(raw, offset, layout, normalize_text_for_search)
 
     @staticmethod
     def _signature(path: Path) -> tuple[int, ...]:
@@ -108,15 +120,23 @@ class RecordQuoteSearch:
                 text = self._page(number)
                 if regex.search(text):
                     return True
-            current = self.hearings.get(number) if multiword else None
-            if not current:
-                previous = None
+            if not multiword:
                 continue
-            if previous and not current.first:
+            current = self.hearings.get(number)
+            if previous and previous[0] + 1 == number:
                 prior, page, prior_text = previous
-                if prior + 1 == number and page.span == current.span:
-                    left = prior_text.rstrip()
-                    body = text.lstrip()
+                decision = self.decisions.decision(prior)
+                legacy = current and page and not current.first and page.span == current.span
+                if decision is not None and (decision != 'legacy' or legacy):
+                    end, start = None, 0
+                    if decision != 'legacy':
+                        stop, skip, _ = decision
+                        if stop is not None:
+                            end = self._boundary(prior, stop)
+                        if skip:
+                            start = self._boundary(number, skip)
+                    left = prior_text[:end].strip()
+                    body = text[start:].strip()
                     seam = len(left)
                     if any(hit.start() < seam < hit.end() - 1
                            for hit in regex.finditer(left + '\n' + body)):
@@ -128,6 +148,7 @@ class RecordQuoteSearch:
         """Bind freshness to the full searchable record, not just this document."""
         digest = hashlib.sha256()
         digest.update(RECORD_SEARCH_CONTRACT.encode())
+        digest.update(furniture.fingerprint([self.decisions.deny_all, self.decisions.pairs]).encode())
         digest.update(repr(sorted(self.reading_pages)).encode())
         digest.update(repr(sorted(self.hearings.items())).encode())
         for number, path in self.paths.items():

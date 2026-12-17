@@ -26,6 +26,7 @@ PI_STEP_IDS = (
     "infer_case",
     "correct_classification_agent",
     "number_transcript_pages",
+    "identify_page_furniture",
     "build_participant_index",
     "create_case_overview",
     "build_source_map",
@@ -633,6 +634,13 @@ def validate_pi_step_outputs(step_id: str, root: Path, *, project_dir: Path | No
         return [] if is_current(root, project_dir) else ["Case-name inference is missing or stale; rerun Infer case."]
     if step_id == "detect_transcript_layout":
         return validate_transcript_layout_output(root)
+    if step_id == 'identify_page_furniture':
+        from .page_furniture import review
+        try:
+            review(root)
+        except (ValueError, OSError, TypeError, KeyError, AttributeError):
+            return ['Page furniture missing, stale or invalid. Run Identify page furniture.']
+        return []
     if step_id == "number_transcript_pages":
         return validate_transcript_numbering_outputs(root)
     if step_id == "build_participant_index":

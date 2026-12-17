@@ -218,7 +218,7 @@ PIPELINE_PHASES: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     (
         "record_context",
         "Record Context",
-        ("number_transcript_pages", "build_participant_index"),
+        ("number_transcript_pages", "identify_page_furniture", "build_participant_index"),
     ),
     (
         "summarize",
@@ -1735,6 +1735,7 @@ OBSOLETE_PIPELINE_CONFIG_KEYS |= {
     for step_id in (
         "detect_transcript_layout",
         "number_transcript_pages",
+        "identify_page_furniture",
         "build_participant_index",
         "create_case_overview",
         "build_source_map",
@@ -4259,6 +4260,10 @@ class RecordPrepWindow(Adw.ApplicationWindow):
             title="Number transcript pages",
             subtitle="Identify official RT/CT page numbers and citation series with PI.",
         )
+        self.step_furniture_row = Adw.ActionRow(
+            title='Identify page furniture',
+            subtitle='Check page headers and footers for cross-page quotation searches.',
+        )
         self.step_build_participant_index_row = Adw.ActionRow(
             title="Build participant and witness index",
             subtitle="Verify hearing-scoped counsel, witnesses, and examinations with PI.",
@@ -4276,6 +4281,7 @@ class RecordPrepWindow(Adw.ApplicationWindow):
                 "number_transcript_pages",
                 self.step_number_transcript_pages_row,
             ),
+            ('identify_page_furniture', self.step_furniture_row),
             (
                 "build_participant_index",
                 self.step_build_participant_index_row,
@@ -4644,6 +4650,11 @@ class RecordPrepWindow(Adw.ApplicationWindow):
         run_from_button.connect("clicked", _run_from_clicked)
         action_box.append(run_one_button)
         action_box.append(run_from_button)
+        if step_id == 'identify_page_furniture':
+            review = Gtk.Button(label='View review')
+            review.add_css_class('flat')
+            review.connect('clicked', lambda *_: self._show_furniture_review(popover))
+            action_box.append(review)
         popover.set_child(action_box)
         menu_button.set_popover(popover)
         self._step_menu_buttons[row] = menu_button
@@ -4921,6 +4932,7 @@ class RecordPrepWindow(Adw.ApplicationWindow):
             )
         if step_id in {
             "number_transcript_pages",
+            "identify_page_furniture",
             "build_participant_index",
             "create_case_overview",
             "build_source_map",
@@ -5438,7 +5450,8 @@ class RecordPrepWindow(Adw.ApplicationWindow):
         """True when layout-dependent (destructive-cleanup) work exists."""
         if not root_dir.exists():
             return False
-        for directory in (root_dir / "summaries", root_dir / ".recordprep/profile-work"):
+        for directory in (root_dir / 'summaries', root_dir / '.recordprep/profile-work',
+                          root_dir / '.recordprep/page-furniture'):
             if directory.is_dir() and any(path.is_file() for path in directory.rglob("*")):
                 return True
         classification = root_dir / "classification"
@@ -5914,6 +5927,7 @@ class RecordPrepWindow(Adw.ApplicationWindow):
                 self.step_number_transcript_pages_row,
                 self._run_step_number_transcript_pages,
             ),
+            ('identify_page_furniture', self.step_furniture_row, self._run_step_furniture),
             (
                 "build_participant_index",
                 self.step_build_participant_index_row,
@@ -6036,6 +6050,11 @@ class RecordPrepWindow(Adw.ApplicationWindow):
         if step_id == "build_participant_index" and is_ct_only(root_dir):
             return True
         from recordprep.output_presence import step_outputs_present, legacy_organization_skip
+        if step_id == 'identify_page_furniture':
+            from recordprep.output_presence import legacy_furniture_skip
+            if legacy_furniture_skip(root_dir):
+                self.show_toast('Skipped — existing bundle. Run Identify page furniture explicitly to adopt it.')
+                return True
         if step_id == "organize_motion_papers" and legacy_organization_skip(root_dir):
             self.show_toast("Skipped — existing prepared bundle. Run Organize motion papers explicitly to adopt grouping.")
             return True
@@ -6202,10 +6221,16 @@ class RecordPrepWindow(Adw.ApplicationWindow):
         if self._pipeline_running:
             self.show_toast("Pipeline already running.")
             return
-        if not self._require_resolved_layout(
-            allow_unresolved=not _step_requires_resolved_layout(
-                step_id or ""
-            )
+        if step_id == 'identify_page_furniture':
+            # Standalone adoption never applies pending manual layout drafts.
+            from recordprep.classification_review import require_no_pending
+            try:
+                require_no_pending(self._resolve_case_root())
+            except ValueError as exc:
+                self.show_toast(str(exc), 'WARN')
+                return
+        elif not self._require_resolved_layout(
+            allow_unresolved=not _step_requires_resolved_layout(step_id or '')
         ):
             return
         self._stop_event.clear()
@@ -6711,6 +6736,7 @@ class RecordPrepWindow(Adw.ApplicationWindow):
             return
         handlers = {
             "number_transcript_pages": self._run_step_number_transcript_pages,
+            'identify_page_furniture': lambda: self._run_step_furniture(standalone=True),
             "build_participant_index": self._run_step_build_participant_index,
             "create_case_overview": self._run_step_create_case_overview,
             "build_source_map": self._run_step_build_source_map,
@@ -6839,6 +6865,7 @@ class RecordPrepWindow(Adw.ApplicationWindow):
         env.update(
             {
                 "RECORDPREP_CASE_BUNDLE": str(root_dir),
+                'RECORDPREP_FURNITURE_STANDALONE': '1' if getattr(self, '_furniture_standalone', False) else '0',
                 "RECORDPREP_PI_PROJECT_DIR": str(PI_PROJECT_DIR),
                 "RECORDPREP_PI_COMMAND_ARGC": str(len(command_argv)),
             }
@@ -6924,6 +6951,16 @@ class RecordPrepWindow(Adw.ApplicationWindow):
             if not PI_SKILL_RUNNER.is_file():
                 raise ValueError(f"PI skill runner not found: {PI_SKILL_RUNNER}")
 
+            if step_id == 'identify_page_furniture':
+                from recordprep.page_furniture import needs_agent, run_stage
+                if not needs_agent(root_dir, self._furniture_standalone):
+                    def no_agent(*args):
+                        raise ValueError('Inventory changed. Run Identify page furniture again.')
+                    run_stage(root_dir, PI_PROJECT_DIR, no_agent, standalone=self._furniture_standalone,
+                              check_stop=self._raise_if_stop_requested,
+                              log=lambda msg: GLib.idle_add(self._append_log_message, msg, 'INFO'))
+                    success = True
+                    return True
             command = load_pi_agent_command_setting()
             try:
                 command_argv = resolve_pi_agent_argv(
@@ -7064,6 +7101,20 @@ class RecordPrepWindow(Adw.ApplicationWindow):
             "number_transcript_pages",
             self.step_number_transcript_pages_row,
         )
+
+    def _show_furniture_review(self, popover):
+        from .furniture_review import show
+        popover.popdown()
+        root = self._resolve_case_root()
+        if root is not None:
+            show(self, root)
+
+    def _run_step_furniture(self, *, standalone=False):
+        self._furniture_standalone = standalone
+        try:
+            return self._run_pi_skill_step('identify_page_furniture', self.step_furniture_row)
+        finally:
+            self._furniture_standalone = False
 
     def _run_step_build_participant_index(self) -> bool:
         root_dir = self._resolve_case_root()

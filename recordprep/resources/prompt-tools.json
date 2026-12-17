@@ -5,6 +5,7 @@
     ".pi/extensions/recordprep-summary-synthesis-tools.ts": "204a59caf435416a61579082ab462796d211bfe3dfaa01eb825269ff4e8f6daf",
     ".pi/extensions/recordprep-profile-minute-tools.ts": "755775e5589586d380db4eb2df97ad713061e6a92807810db1346125893178f3",
     ".pi/extensions/recordprep-minute-tools.ts": "9abbd80a5b77ae32e932122fb78baef078aae6304249401ac19172c936778e05",
+    ".pi/extensions/recordprep-page-furniture-tools.ts": "aa022762fbd8d6137f92f1a942c1e27692c3f41ea15c72561aca87e151823d94",
     ".pi/skills/recordprep-extract-hearing/SKILL.md": "b9fb41d9fe0e3dc161e4c871233d1019b74af07ddd56ebd1f7df1a4946edecd9",
     ".pi/skills/recordprep-extract-report/SKILL.md": "d0cfc79e2502bb9d440c600a41047c7e019028d910f39e517b0df2ef7eb96773",
     ".pi/skills/recordprep-synthesize-hearings/SKILL.md": "032732781bb021e91bd7f6ad89d5a736481a109b46a711abd93bc7e0b51a4fd0",
@@ -12,7 +13,8 @@
     ".pi/skills/recordprep-summarize-minutes/SKILL.md": "0cbd507ae1b5c17722dea4b625be2138d84e0086586d506641072ee2df9375ae",
     ".pi/skills/recordprep-extract-motion/SKILL.md": "6622d49785ec4bf5f225be43d670ead31d0c852dd491240deeab1b7eb7cf537a",
     ".pi/skills/recordprep-synthesize-motions/SKILL.md": "fa2729d9944ba6bc102424c39c782bac0cb945b30f3ea132bb302a1b496afbfa",
-    ".pi/scripts/run_recordprep_skill.py": "04026207f08eadcd88fd6df1e7bacf5424c187f76fc818243a811067a1506992",
+    ".pi/skills/recordprep-identify-page-furniture/SKILL.md": "a96a24e9c14e10693c75171aa255e0d548c0f42bf7c610d12ab8e4a5160a5840",
+    ".pi/scripts/run_recordprep_skill.py": "67391e4ebed7f4e07efe12ec5f4f4ca1e48ae4b4403f7e6fb4c1bfe0ecee1cda",
     "recordprep/summary_prompts.py": "fc1deeca80b4cc739ede9f1e0c2948a3aaed00c2312c9b77c1eafa474f0e07fb",
     "recordprep/skill_commands.py": "d7e1dcc00727e740d125998948fcd86c245d1534601bbc28c8e5663edca8629c",
     ".pi/SYSTEM.md": "4a1e0ab27b51392c6b56234c8173cab99f453ab904d7ae2a0a7ba19a5986425f",
@@ -438,10 +440,75 @@
           }
         }
       }
+    ],
+    "recordprep-page-furniture-tools.ts": [
+      {
+        "name": "inspect_furniture",
+        "description": "Optional only for ambiguous evidence. Request one authorized file page for text, image:true for a PNG on a vision model, or depth for extra edge lines. The assignment is already in context.",
+        "parameters": {
+          "type": "object",
+          "required": [
+            "page"
+          ],
+          "properties": {
+            "page": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "image": {
+              "type": "boolean"
+            },
+            "depth": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 32
+            }
+          }
+        }
+      },
+      {
+        "name": "submit_furniture",
+        "description": "Submit complete ID-to-decision objects. Analysis: breaks, groups and keep array only. Safety: breaks and lines only. Correct any reported format errors once without changing valid decisions.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "breaks": {
+              "type": "object",
+              "patternProperties": {
+                "^.*$": {
+                  "type": "string"
+                }
+              }
+            },
+            "groups": {
+              "type": "object",
+              "patternProperties": {
+                "^.*$": {
+                  "type": "string"
+                }
+              }
+            },
+            "keep": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "lines": {
+              "type": "object",
+              "patternProperties": {
+                "^.*$": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
     ]
   },
   "skill_command_audit": {
-    "sdk_version": "1.8.0",
+    "sdk_version": "1.10.0",
     "launch_prefix": "slash-skill followed by space",
     "expands": true,
     "skills": [
@@ -451,7 +518,8 @@
       "recordprep-synthesize-reports",
       "recordprep-summarize-minutes",
       "recordprep-extract-motion",
-      "recordprep-synthesize-motions"
+      "recordprep-synthesize-motions",
+      "recordprep-identify-page-furniture"
     ]
   }
 }

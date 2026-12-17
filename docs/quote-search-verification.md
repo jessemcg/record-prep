@@ -8,12 +8,7 @@ It does not validate the model's reported page, document, speaker or interpretat
 
 `recordprep/record_quote_search.py` checks the reported page first, then the other
 numbered files in the bundle's `text_pages` inventory, stopping at the first hit.
-Besides individual pages, a phrase can span two consecutive pages of one confirmed
-hearing. Before source-map generation, a unique hearing boundary suffices. Conflicting
-membership, another hearing start or a gap prevents joining. Each side must
-contribute text. Only whitespace is trimmed at the break, so intervening headers
-or footers may prevent a match. Repeated matches are acceptable. No new model
-call or persistent search index is needed.
+A phrase can span two consecutive pages of one confirmed hearing under the legacy whitespace-only rule. [Page furniture](page-furniture.md) can authorize specific edge exclusions within one hearing, motion paper or report, even before source-map publication. A negative decision, veto, conflicting owner, intervening start or gap prevents joining. Each side must contribute text. Repeated matches are acceptable. Verification itself requires neither a model call nor a persistent search index.
 Summaries, images, arbitrary filenames and generated prose are not searched.
 
 The extraction model still receives only its authorized document/packet. Existing
@@ -68,9 +63,9 @@ signatures before reuse and honors Stop between scanned pages. The source reader
 rejects links/special files and bounded-read failures remain failures, not fabricated
 verification results. There are no private-settings writes or source modifications.
 
-Fingerprints include `focus-record-search-4`, the existing `focus-phrase-search-2`
+Fingerprints include `focus-record-search-5`, the existing `focus-phrase-search-2`
 and a hash of the complete source-page inventory/content plus hearing eligibility,
-physical hearing ranges and start markers.
+physical hearing ranges, start markers and effective pair decisions including exclusions and vetoes. Publishing a consistent map need not change a decision.
 A change outside the current document can affect verification and therefore changes
 its generation identity. Normal publication guards continue to reject changed
 inputs. Historical artifacts are never relabeled as current just to reuse them.

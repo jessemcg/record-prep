@@ -25,6 +25,7 @@ const loader=new sdk.DefaultResourceLoader({cwd,agentDir:join(cwd,'agent'),setti
  systemPromptOverride:()=>plan.system,
  extensionFactories:[pi=>pi.registerProvider('prompt-test',{...model,apiKey:'synthetic',models:[model],streamSimple(_m,context){
  captured ??= structuredClone(context);
+ if (plan.captureTurns) (captured.turns ??= []).push(structuredClone({messages:context.messages, names:session.getActiveToolNames()}));
  const frame=plan.frames?.[calls++] || {content:[{type:'text',text:'Offline capture only.'}],stopReason:'stop'};
  const stream=new ai.AssistantMessageEventStream();
  queueMicrotask(()=>{const message={role:'assistant',api:model.api,provider:model.provider,model:model.id,usage:{input:0,output:0,cacheRead:0,cacheWrite:0,totalTokens:0,cost:{input:0,output:0,cacheRead:0,cacheWrite:0,total:0}},timestamp:0,...frame};stream.push({type:'done',reason:message.stopReason,message});stream.end();});return stream;

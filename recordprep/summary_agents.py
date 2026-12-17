@@ -4523,6 +4523,15 @@ def _freshness_signature(root: Path, kind: str, project_dir: Path) -> tuple:
         summary_final_path(root, kind),
         summary_final_meta_path(root, kind),
     ]
+    watched.extend(root / 'artifacts' / f'{key}.json' for key in (
+        'source_map', 'page_furniture', 'hearing_boundaries', 'report_boundaries',
+        'motion_boundaries', 'minutes_boundaries', 'form_boundaries', 'forms_boundaries'))
+    watched.extend(sorted((root / 'classification').glob('*')))
+    watched.append(root / '.recordprep/classification-review-pending.json')
+    if (root / 'artifacts/page_furniture.json').is_file():
+        watched.extend(sorted((root / 'image_pages').glob('*.png')))
+    watched.extend((Path(__file__).with_name('page_furniture_contract.py'),
+                    Path(__file__).with_name('record_quote_search.py')))
     if kind == "motions":
         watched.append(root / "artifacts/motion_groups.json")
     if kind == "hearings":
@@ -4547,17 +4556,17 @@ def _freshness_signature(root: Path, kind: str, project_dir: Path) -> tuple:
         signature.append("invalid_or_unavailable_profile")
     for path in watched:
         try:
-            stat = path.stat()
+            stat = path.lstat()
         except OSError:
             signature.append(None)
             continue
-        signature.append((stat.st_mtime_ns, stat.st_size))
+        signature.append((str(path), stat.st_ino, stat.st_ctime_ns, stat.st_mtime_ns, stat.st_size))
     text_dir = root / "text_pages"
     try:
         signature.extend(
             sorted(
-                (path.name, path.stat().st_mtime_ns, path.stat().st_size)
-                for path in text_dir.iterdir()
+                (path.name, info.st_ino, info.st_ctime_ns, info.st_mtime_ns, info.st_size)
+                for path in text_dir.iterdir() for info in [path.lstat()]
             )
         )
     except OSError:

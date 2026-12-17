@@ -215,6 +215,8 @@ def _resource_issues(project_dir: Path) -> list[str]:
             skill = project_dir / "skills" / skill_name / "SKILL.md"
             if not skill.is_file():
                 issues.append(f"{skill_name}/SKILL.md is missing.")
+    if not (project_dir / 'skills/recordprep-identify-page-furniture/SKILL.md').is_file():
+        issues.append('Page furniture skill missing.')
     if not (project_dir / "skills" / MINUTE_SKILL_NAME / "SKILL.md").is_file():
         issues.append(f"{MINUTE_SKILL_NAME}/SKILL.md is missing.")
     if not (project_dir / "extensions" / MINUTE_EXTENSION_NAME).is_file():
@@ -233,7 +235,7 @@ def _resource_issues(project_dir: Path) -> list[str]:
         path.name
         for path in extension_dir.iterdir()
         if path.is_file() or path.is_dir()
-    } != {AUTO_EXIT_EXTENSION_NAME, SUMMARY_EXTENSION_NAME, SYNTHESIS_EXTENSION_NAME, MINUTE_EXTENSION_NAME, PROFILE_MINUTE_EXTENSION_NAME, PROFILE_NATIVE_EXTENSION_NAME, CASE_NAME_EXTENSION_NAME, CLASSIFICATION_REVIEW_EXTENSION_NAME}:
+    } != {AUTO_EXIT_EXTENSION_NAME, SUMMARY_EXTENSION_NAME, SYNTHESIS_EXTENSION_NAME, MINUTE_EXTENSION_NAME, PROFILE_MINUTE_EXTENSION_NAME, PROFILE_NATIVE_EXTENSION_NAME, CASE_NAME_EXTENSION_NAME, CLASSIFICATION_REVIEW_EXTENSION_NAME, 'recordprep-page-furniture-tools.ts'}:
         issues.append(
             "unexpected project-local PI extension resources are present."
         )
@@ -753,6 +755,12 @@ class _SummaryChildRunner:
         # only — never model text, tool arguments/results, notes, or error
         # bodies).
         self._telemetry_usage: dict[str, float] = {}
+        self._furniture_turns = 0
+        self._furniture_tokens = 0
+        self._largest_furniture_turn = 0
+        self._furniture_tools = {'inspect_furniture': 0, 'submit_furniture': 0}
+        self._furniture_errors = 0
+        self._furniture_stop = 'not reported'
         self._peak_reported_context = 0
         self._compaction_count = 0
         self._tool_call_count = 0
@@ -844,7 +852,10 @@ class _SummaryChildRunner:
         or provider error bodies.
         """
         parts = [f"elapsed {elapsed:.0f}s"]
-        if self._telemetry_usage:
+        if self._furniture_turns:
+            parts.append(f'{self._furniture_turns} reported turns, {self._furniture_tokens} tokens summed, '
+                         f'largest turn {self._largest_furniture_turn} tokens')
+        elif self._telemetry_usage:
             usage_parts = [
                 f"{key} {value}"
                 for key, value in sorted(self._telemetry_usage.items())
@@ -852,6 +863,8 @@ class _SummaryChildRunner:
             ]
             if usage_parts:
                 parts.append("usage " + ", ".join(usage_parts))
+        elif self.label.startswith('page furniture '):
+            parts.append('token usage unavailable')
         if self._peak_reported_context:
             parts.append(f"peak reported context {self._peak_reported_context}")
         if self._compaction_count:
@@ -868,9 +881,34 @@ class _SummaryChildRunner:
         if not isinstance(event, dict):
             return
         event_type = str(event.get("type") or "")
+        furniture = self.label.startswith('page furniture ')
+        if furniture and event_type == 'message_end':
+            message = event.get('message')
+            if isinstance(message, dict) and message.get('role') == 'assistant':
+                reason = message.get('stopReason')
+                self._furniture_stop = reason if reason in ('stop', 'length', 'error', 'aborted', 'toolUse') else 'other'
+                usage = message.get('usage')
+                if getattr(self, 'stage_usage', None) is not None:
+                    self.stage_usage.record(usage)
+                tokens = usage.get('totalTokens') if isinstance(usage, dict) else None
+                if type(tokens) is int and tokens > 0:
+                    self._furniture_tokens += tokens
+                    self._furniture_turns += 1
+                    self._largest_furniture_turn = max(self._largest_furniture_turn, tokens)
         if event_type == "tool_execution_start":
             self._tool_call_count += 1
-            _line(f"[{self.label}] tool call: {event.get('toolName', 'unknown')}")
+            name = event.get('toolName', 'unknown')
+            if furniture and name not in ('inspect_furniture', 'submit_furniture'):
+                name = 'unknown'
+            _line(f'[{self.label}] tool call: {name}')
+        elif furniture and event_type == 'tool_execution_end':
+            name = event.get('toolName')
+            if name in ('inspect_furniture', 'submit_furniture'):
+                self._furniture_tools[name] += 1
+                if event.get('isError') is True:
+                    self._furniture_errors += 1
+                    stage = ('during execution' if 'durationMs' in event else 'before execution or timing unavailable')
+                    _line(f'[{self.label}] {name} failed ({stage}).')
         elif event_type in {"agent_start", "turn_end", "agent_end"}:
             _line(f"[{self.label}] {event_type}")
         if "compaction" in event_type:
@@ -1646,6 +1684,129 @@ def _run_summary_stage(stage: SkillStage, root: Path, project_dir: Path) -> int:
     return 0
 
 
+class _FurnitureUsage:
+    """Only finalized assistant messages, never streamed deltas or replayed agent_end."""
+    def __init__(self):
+        self.start = time.monotonic()
+        self.tasks = self.requests = 0
+        self.values = {k: [] for k in ('input', 'cacheRead', 'cacheWrite', 'output', 'totalTokens', 'cost')}
+
+    def record(self, usage):
+        self.requests += 1
+        if not isinstance(usage, dict):
+            return
+        for key, entries in self.values.items():
+            value = usage.get(key)
+            if key == 'cost':
+                value = value.get('total') if isinstance(value, dict) else None
+                if type(value) in (float, int) and 0 < value < 1e9:
+                    entries.append(value)
+            elif type(value) is int and 0 <= value < 10**12:
+                entries.append(value)
+
+    def summary(self):
+        parts = [f'{time.monotonic()-self.start:.1f}s elapsed', f'{self.tasks} new Agent tasks',
+                 f'{self.requests} observed requests (assistant turns)']
+        if self.requests:
+            for key, label in zip(self.values, ('input', 'cached input', 'cache writes', 'output',
+                                                'total tokens', 'estimated cost (Pi)')):
+                entries = self.values[key]
+                value = 'unavailable'
+                if entries:
+                    value = f'${sum(entries):.6f}' if key == 'cost' else f'{sum(entries):,}'
+                    if len(entries) != self.requests:
+                        value += f' (partial: {len(entries)}/{self.requests})'
+                parts.append(f'{label}: {value}')
+        return 'Page furniture run: ' + '; '.join(parts) + '.'
+
+
+def _run_furniture(root, project_dir):
+    usage = _FurnitureUsage()
+    from recordprep import page_furniture as furniture, summary_preflight as preflight
+    from recordprep.case_name_stage import _read
+    cache = Path(os.environ.get('XDG_CACHE_HOME') or Path.home() / '.cache') / 'recordprep-pi-workspaces'
+    from recordprep import furniture_batches as planner
+    from recordprep.skill_commands import skill_launch
+    skill, extension = furniture.SKILL, furniture.EXTENSION
+    command = capacity = settings = None
+    fixed = inspection = 0
+
+    def task_budget(config):
+        nonlocal command, capacity, settings, fixed, inspection
+        _check_stop()
+        settings = {'synthesize_' + key: config[key] for key in ('provider', 'model', 'thinking')}
+        command = _resolve_pi_command()
+        _check_pi_version(command, minimum=SUMMARY_RESOURCE_MINIMUM_PI_VERSION)
+        try:
+            models = preflight.pi_runtime.available_pi_models(command)
+        except (preflight.pi_runtime.PiRuntimeError, OSError, subprocess.SubprocessError):
+            models = None
+        capacity = _stage_capacity('synthesize', 'furniture', settings, project_dir, models)
+        _report_capacity(capacity, 'page furniture')
+        static = preflight.stage_static_components(project_dir, skill)
+        static['tool_schema_proxy_chars'] = len(_read(project_dir / 'extensions' / extension))
+        fixed = preflight.extraction_request_chars(static, source_payload_chars=0, prompt_chars=256)
+        available = (capacity.headroom_tokens - (fixed + 2) // 3 if capacity.known
+                     else planner.TARGET + planner.INSPECTION)
+        inspection = min(planner.INSPECTION, max(0, available // 2))
+        return min(planner.TARGET, available - inspection)
+
+    def generate(task, batch, config):
+        _check_stop()
+        label = f"page furniture {task['phase']} pages {min(batch)}–{max(batch)}"
+        prompt = skill_launch(skill, f'Use the supplied {task["phase"]} assignment. Call submit_furniture directly unless a specific page is ambiguous.')
+        size = fixed + 3 * (planner.estimate(task) + inspection)
+        decision = preflight.check_individual_request(capacity, size, label=label, output_chars=0)
+        if decision.level == 'warn':
+            raise ValueError(f'{label}: one break exceeds safe context headroom; choose a larger Agent context.')
+        if decision.level != 'unknown':
+            _report_capacity_decision(decision, label)
+        cache.mkdir(parents=True, exist_ok=True)
+        workspace, pi, staged = _staged_workspace(project_dir, skill, cache, extension)
+        try:
+            candidate = workspace / 'candidate.json'
+            spec = workspace / 'work.json'
+            pages = {n: [{'id': line['id'], 'text': line['text']} for line in table]
+                     for n, table in batch.items()}
+            spec.write_text(json.dumps(dict(task=task, pages=pages, candidate=str(candidate),
+                                            inspectionBytes=3 * inspection,
+                                            images=str(root / 'image_pages'))), encoding='utf-8')
+            child = _SummaryChildRunner(
+                command=_base_child_command(command, pi, staged, furniture.TOOLS, prompt,
+                                            settings, 'synthesize', extension),
+                label=label, metrics_workflow=skill, metrics_prefix=command,
+                workspace=workspace, env_overrides={'RECORDPREP_FURNITURE_SPEC': str(spec)},
+                poll_interval=_float_env('RECORDPREP_PI_STALL_POLL_INTERVAL', DEFAULT_POLL_INTERVAL_SECONDS),
+                stall_timeout=_float_env('RECORDPREP_PI_STALL_TIMEOUT_SECONDS', DEFAULT_STALL_TIMEOUT_SECONDS))
+            child.stage_usage = usage
+            usage.tasks += 1
+            code = child.run()
+            _check_stop()
+            for attempt in (1, 2):
+                path = workspace / f'candidate.json.issue{attempt}'
+                if path.is_file():
+                    detail = furniture.submission_diagnostic(_read(path, 4096), task)
+                    _line(f'[{label}] submission {attempt}: {detail}')
+            if code or not candidate.is_file():
+                counts = child._furniture_tools
+                raise ValueError(f'{label}: child exit {code}, no accepted submission. '
+                                 f"Inspection results: {counts['inspect_furniture']}; submission results: "
+                                 f"{counts['submit_furniture']}; tool errors: {child._furniture_errors}; "
+                                 f'last stop: {child._furniture_stop}. Completed batches preserved.')
+            receipt = furniture.c.decode(_read(candidate, 1024 * 1024))
+            return receipt['answer'], receipt['images'], receipt['inspected']
+        finally:
+            shutil.rmtree(workspace, ignore_errors=True)
+
+    try:
+        furniture.run_stage(root, project_dir, generate,
+                            standalone=os.environ.get('RECORDPREP_FURNITURE_STANDALONE') == '1',
+                            check_stop=_check_stop, log=_line, task_budget=task_budget)
+    finally:
+        _line(usage.summary())
+    return 0
+
+
 def _run_minute_stage(root: Path, project_dir: Path) -> int:
     from recordprep import minute_summaries as minutes
     from recordprep import summary_preflight as preflight
@@ -2178,7 +2339,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 1
         _line("RecordPrep sequential PI resources are valid.")
         return 0
-    known_stages = {*STAGES, *SUMMARY_STAGE_KINDS, MINUTE_STEP_ID, "organize_motion_papers"}
+    known_stages = {*STAGES, *SUMMARY_STAGE_KINDS, MINUTE_STEP_ID, "organize_motion_papers", "identify_page_furniture"}
     if len(args) != 1 or args[0] not in known_stages:
         choices = ", ".join(sorted(known_stages))
         _line(f"Usage: {Path(sys.argv[0]).name} <{choices}>")
@@ -2187,6 +2348,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args[0] == "organize_motion_papers":
             from recordprep.motion_organization import run_stage
             return run_stage(_case_bundle(), check_stop=_check_stop, log=_line)
+        if args[0] == 'identify_page_furniture':
+            return _run_furniture(_case_bundle(), project_dir)
         if args[0] == MINUTE_STEP_ID:
             return _run_minute_stage(_case_bundle(), project_dir)
         if args[0] in SUMMARY_STAGE_KINDS:

@@ -59,8 +59,8 @@ Only explicit Create/Save/Reset publishes current revisions; no private migratio
   copies remain usable. Its archive and frozen recognition-v1/v2/profile resources
   are compatibility data, not dead code. Do not delete historical minute extensions
   or generic summary templates without a separate dependency review.
-- Only `recordprep/profile_contract.py` and `profile_artifacts.py` are vendored
-  byte-identically with Focus. Coordinate changes to those two files; no runtime
+- `recordprep/profile_contract.py`, `profile_artifacts.py`, `page_furniture_contract.py`
+  and `tests/furniture_fixture.py` are shared byte-identically with Focus. Coordinate changes; no runtime
   sibling imports. Focus has one neutral research method, no profile counterpart.
 - Profiles are application-wide, independent of bundles. Create files writes no
   profile pin. Old pins are inert and untouched; missing/malformed historical pins
@@ -150,7 +150,7 @@ Only explicit Create/Save/Reset publishes current revisions; no private migratio
 
 Create files → Detect transcript layout → Strip characters → Infer case → Basic /
 Advanced / Dates / Names / Agent correction → Organize motion papers → Build/correct
-TOC → Find boundaries → Filter boundary entries → Number transcript pages → Participants → independent
+TOC → Find boundaries → Filter boundary entries → Number transcript pages → Identify page furniture → Participants → independent
 hearing/report/motion/minute summary stages → deterministic summary editions → concise
 case overview → deterministic source map. See `docs/workflow.md`.
 
@@ -241,6 +241,7 @@ case overview → deterministic source map. See `docs/workflow.md`.
 - TOC correction retains first known minute date, never collapses historical unknown dates. Actual
   ranges/inputs still govern explicit work; narrowly reviewed compatibility may reuse
   unchanged participant work after boundary rebuilding, never metadata repair.
+- Furniture is a separate optional sidecar, not a source edit or a manifest entry. Preserve independent safety tasks, guarded negative overrides, standalone-only missing-layout adoption, zero-work no-Pi paths and historical Resume skips. See docs/page-furniture.md and tests/acceptance_page_furniture.py.
 - Transcript numbering normalizes citations to PREFIX N / PREFIX:N, never p./pp.
   Breakdown Markdown is a footnote aid: fixed quick chart, one suggested footnote per
   citation series in first-appearance order and material review notes. Prefer reliable
@@ -276,7 +277,7 @@ case overview → deterministic source map. See `docs/workflow.md`.
   useful outliers and unverified matches remain with sanitized warnings. New verification
   uses record_quote_search.py: try the model-reported page, then every other source
   page with Focus-compatible matching. Permit a split phrase only on consecutive
-  pages within one confirmed hearing, with text matched on both pages.
+  pages within one confirmed hearing (legacy) or one approved hearing, motion paper or report, with text matched on both pages.
   Repeated hits are fine; no semantic/attribution certification. The model's
   source scope stays document-local. Preserve reported file_page/hash/offset semantics;
   visible labels say Model-reported file page, with historical grammar still readable.
@@ -285,7 +286,7 @@ case overview → deterministic source map. See `docs/workflow.md`.
   controls gutter projection, using pinned vendor copies focus_record_categories.py
   and focus_transcript_reading.py; no display reflow or raw-page rewriting.
   The run-local bounded lazy cache honors Stop; whole-record contents/eligibility
-  and hearing seam metadata bind generation freshness under focus-record-search-4. No global/persistent index,
+  and effective seam evidence bind generation freshness under focus-record-search-5. No global/persistent index,
   extra model call or read-time relabeling. See docs/quote-search-verification.md. Reports include
   all later/proposed sections but distinguish requests/recommendations from orders.
   See `docs/summary-quotation-policy.md`, `docs/summary-contract-reconciliation.md`.

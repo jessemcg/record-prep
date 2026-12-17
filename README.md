@@ -78,7 +78,7 @@ existing case bundle. Run the pipeline or use **Resume** to continue prepared
 work without resetting it. The fixed bottom bar keeps **Run through** and
 **Run/Resume/Stop** available while browsing steps. **Activity** below the steps
 opens its details when work starts; **Show details** also reveals current-session output.
-Open the resulting bundle in Focus.
+Open the resulting bundle in Focus. For older bundles, choose **Record Context → Identify page furniture → Run this step** to improve cross-page quotation searches. [Review and limits](docs/page-furniture.md)
 
 Customize the bundled **California Juvenile Dependency** or **California Criminal Law**
 profile, or use either as a starting point. See the [user guide](docs/workflow.md).

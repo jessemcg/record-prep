@@ -3,7 +3,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from furniture_fixture import agent, bundle
+from furniture_fixture import agent, bundle, wrapped_report, wrapped_agent
 from recordprep import page_furniture as stage
 from recordprep import page_furniture_contract as c
 from recordprep.record_quote_search import RecordQuoteSearch
@@ -28,6 +28,19 @@ class FurnitureTests(unittest.TestCase):
         from furniture_fixture import check_patterns
         from recordprep import quote_search
         check_patterns(quote_search)
+
+    def test_indented_publication_and_review_with_compact_checkpoints(self):
+        bundle(self.root)
+        path = self.root / c.PATH
+        data = self.prepare()
+        self.assertEqual(path.read_bytes(), (json.dumps(data, ensure_ascii=False, indent=2) + '\n').encode())
+        checkpoints = list((self.root / stage.WORK).glob('*.json'))
+        self.assertTrue(checkpoints)
+        self.assertTrue(all(len(p.read_bytes().splitlines()) == 1 for p in checkpoints))
+        path.write_text(json.dumps(data, separators=(',', ':')))
+        edited = stage.set_veto(self.root, c.fingerprint(data), 1, True)
+        self.assertEqual(path.read_bytes(), (json.dumps(edited, ensure_ascii=False, indent=2) + '\n').encode())
+        self.assertEqual(stage.review(self.root), edited)
 
     def test_checkpoint_veto_and_source(self):
         bundle(self.root)
@@ -90,6 +103,58 @@ class FurnitureTests(unittest.TestCase):
         denied = c.assemble(doc, t, h, g, analysis, d['safety'])
         self.assertTrue(all(b['status'] == 'uncertain' for b in denied['breaks']))
 
+    def test_wrapped_report_and_historical_review(self):
+        from unittest.mock import patch
+        wrapped_report(self.root)
+        with patch.object(c, 'wrapped_blocks', return_value=None):
+            old = self.prepare(agent)
+        old['generation'].pop('wrapped_blocks')
+        (self.root / c.PATH).write_text(json.dumps(old))
+        self.assertEqual(stage.review(self.root), old)
+        calls = []
+        def check(task, *args):
+            self.assertIn('wrapped_rule', task)
+            calls.append(task['phase'])
+            return wrapped_agent(task, *args)
+        data = self.prepare(check)
+        self.assertEqual(calls, ['analysis', 'safety'])
+        self.assertEqual(stage.review(self.root), data)
+        self.assertEqual(data, self.prepare(self.fail))
+        self.assertTrue(self.matches())
+        item, = data['documents']
+        self.assertEqual([len(p['excluded_spans']) for p in item['pages']], [5, 5, 5])
+        self.assertEqual([x['status'] for x in item['breaks']], ['approved']*2)
+        docs, nums, *_ = stage.inputs(self.root, True)
+        doc, = docs.values()
+        tables, hashes, groups = c.materialize(doc, nums, stage.read(self.root))
+        footer, = [g for g in groups.values() if g['basis']=='wrapped' and g['edge']=='bottom']
+        self.assertEqual(footer['page_count'], 3)
+        for line in footer['instances']:
+            safety = dict(item['safety'], lines=item['safety']['lines'] | {line:'keep'})
+            result = c.assemble(doc, tables, hashes, groups, item['analysis'], safety)
+            self.assertEqual(result['pages'][int(line[1])-1]['review'], 'uncertain')
+            analysis = dict(item['analysis'], keep=[line])
+            del safety['lines'][line]
+            result = c.assemble(doc, tables, hashes, groups, analysis, safety)
+            self.assertTrue(all(b['status']=='uncertain' for b in result['breaks']))
+        stage.set_veto(self.root, c.fingerprint(data), 1, True)
+        self.assertFalse(self.matches())
+
+    def test_wrapped_requires_exact_consecutive_report_pages(self):
+        def proposals(blocks, kind='report'):
+            rows = {n:f'Body with distinct prose {n}.\n{block}\n{n}'.encode()
+                    for n, block in enumerate(blocks, 1)}
+            doc = dict(kind=kind, first=1, last=len(rows))
+            _, _, groups = c.materialize(doc, {n:{} for n in rows}, lambda p:rows[int(Path(p).stem)])
+            return [g for g in groups.values() if g['basis']=='wrapped']
+        three = ['Example report copy', 'Example\nreport copy', 'Example report\ncopy']
+        self.assertEqual(len(proposals(three)), 1)
+        self.assertFalse(proposals(three, 'motion'))
+        self.assertFalse(proposals(three[:2]))
+        for middle in ['Example\nreport copy!', 'example report copy', 'Example\nnot report copy', 'unrelated']:
+            self.assertFalse(proposals([three[0], middle, three[2]]))
+        self.assertFalse(proposals([s+'\na\nb\nc\nd' for s in three]))
+
     def test_report_quantity_and_discontinuous_counter_not_proposed(self):
         for kind, values, footer in [('motion', ['1','2','3'], 'Footer'), ('report', ['1','2','3'], ''),
                                      ('report', ['1','2','4'], 'Footer'), ('report', ['1','2',' 3'], 'Footer'),
@@ -102,13 +167,18 @@ class FurnitureTests(unittest.TestCase):
             self.assertFalse(any(g['basis'] == 'report_counter' for g in groups.values()))
 
     def test_reviewed_checkpoint_resource_compatibility(self):
-        from recordprep.furniture_compat import REVISIONS, checkpoint_config
+        from recordprep.furniture_compat import REVISIONS, WRAPPED, checkpoint_config
         from unittest.mock import patch
         bundle(self.root, 'hearing')
         current = stage.configuration(PROJECT)
         old = dict(current, resources=current['resources'] | {k:v[1] for k,v in REVISIONS.items()})
         self.assertEqual(checkpoint_config(current, {}), old)
-        self.assertEqual(checkpoint_config(current, {'g0': {'basis':'report_counter'}}), current)
+        previous = dict(current, resources=current['resources'] | {k:v[0] for k,v in REVISIONS.items()})
+        self.assertEqual(checkpoint_config(current, {'g0': {'basis':'report_counter'}}), previous)
+        prior_format = dict(current, resources=current['resources'] | WRAPPED)
+        self.assertEqual(checkpoint_config(current, {'g0': {'basis':'wrapped'}}), prior_format)
+        changed = dict(current, resources=current['resources'] | {'page_furniture.py': 'unknown'})
+        self.assertEqual(checkpoint_config(changed, {}), changed)
         with patch.object(stage, 'configuration', return_value=old):
             self.prepare()
         logs = []
@@ -155,12 +225,21 @@ class FurnitureTests(unittest.TestCase):
         self.assertEqual(original, (self.root / c.PATH).read_bytes())
 
     def test_offline_delivery(self):
+        self._offline_delivery(False)
+
+    def test_wrapped_offline_delivery(self):
+        self._offline_delivery(True)
+
+    def _offline_delivery(self, wrapped):
         import os
         from unittest.mock import patch
         from test_pi_resources import _load_runner_module
         from test_summary_skill_delivery import SummarySkillDeliveryTests
         from recordprep import pi_runtime
-        bundle(self.root, 'motion', 2)
+        if wrapped:
+            wrapped_report(self.root)
+        else:
+            bundle(self.root, 'motion', 2)
         runner = _load_runner_module()
         workspaces = []
         def capture(child):
@@ -174,8 +253,11 @@ class FurnitureTests(unittest.TestCase):
             spec = json.loads(Path(child.env_overrides['RECORDPREP_FURNITURE_SPEC']).read_text())
             task = spec['task']
             plan['bindExtensions'] = True
-            answer = agent(task, None, None)
+            answer = wrapped_agent(task, None, None) if wrapped else agent(task, None, None)
             malformed = dict(answer, breaks={'private injected text': 'ordinary'})
+            if wrapped and task['phase'] == 'analysis':
+                gid = next(k for k, v in task['groups'].items() if v['basis'] == 'wrapped')
+                malformed['groups'] = answer['groups'] | {gid: 'pagination'}
             if task['phase'] == 'safety':
                 malformed['lines'] = {task['lines'][0]: 'bad value'}
             plan['frames'] = [dict(stopReason='toolUse', content=[dict(
@@ -193,6 +275,8 @@ class FurnitureTests(unittest.TestCase):
             message = stage.submission_diagnostic(issue, task)
             self.assertIn('missing breaks 1', message)
             self.assertIn('extra breaks count 1', message)
+            if wrapped and task['phase'] == 'analysis':
+                self.assertIn(f'invalid groups {gid}', message)
             self.assertNotIn('private', message)
             if task['phase'] == 'safety':
                 self.assertIn('invalid lines', message)

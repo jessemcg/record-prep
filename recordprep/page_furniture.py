@@ -112,8 +112,12 @@ def resource_hash(path):
 
 def _commit(path, value, guard):
     _check_directory(path.parent)
-    data = json.dumps(value, ensure_ascii=True, allow_nan=False, separators=(',', ':')) + '\n'
-    c.require(len(data) <= LIMIT, 'Page furniture output exceeds the supported size.')
+    if path.name == Path(c.PATH).name:
+        data = json.dumps(value, ensure_ascii=False, allow_nan=False, indent=2) + '\n'
+    else:
+        # Internal phase checkpoints stay compact.
+        data = json.dumps(value, ensure_ascii=True, allow_nan=False, separators=(',', ':')) + '\n'
+    c.require(len(data.encode('utf-8')) <= LIMIT, 'Page furniture output exceeds the supported size.')
     _atomic_write(path, data, guard)
 
 
@@ -153,6 +157,9 @@ def _validate(phase, answer, groups, lines, breaks):
             c.require(role not in ('running_header', 'running_footer') or
                       group['edge'] == ('top' if role == 'running_header' else 'bottom'),
                       f'Wrong edge for {gid}.')
+            if group['basis'] == 'wrapped':
+                expected = 'running_header' if group['edge'] == 'top' else 'running_footer'
+                c.require(role in (expected, 'keep', 'uncertain'), f'Invalid block role for {gid}.')
             c.require(group['basis'] not in ('official', 'report_counter') or role in ('pagination', 'keep', 'uncertain'),
                       f'Invalid counter role for {gid}.')
     else:
@@ -284,7 +291,7 @@ def run_stage(root, project, generate, *, standalone=False, check_stop=lambda: N
         counts = c.Counter(b['status'] for d in result for b in d['breaks'])
         payload = dict(schema_version=1, contract=c.CONTRACT, documents=result,
                        generation=dict(config=config, inventory=len(docs), unavailable=unavailable, report_counters=True,
-                                       method=c.CONTRACT, coverage=c.fingerprint(docs),
+                                       wrapped_blocks=True, method=c.CONTRACT, coverage=c.fingerprint(docs),
                                        checked_zero_kinds=[k for k in c.KINDS if k not in unavailable and
                                                            not any(item['kind'] == k for item in result)],
                                        conflicts=conflicts, checked_zero=not result, counts=dict(counts)))
@@ -320,7 +327,9 @@ def review(root):
         c.require(item['identity'] in expected, 'Page furniture is stale. Rerun this step.')
         expected.remove(item['identity'])
         doc = docs[item['identity']]
-        data = c.materialize(doc, numbered, read(root), counters=payload['generation'].get('report_counters') is True)
+        data = c.materialize(doc, numbered, read(root),
+                             counters=payload['generation'].get('report_counters') is True,
+                             wrapped=payload['generation'].get('wrapped_blocks') is True)
         for phase in ('analysis', 'safety'):
             c.check_images(item[phase], data[0], read(root))
         rebuilt = c.assemble(doc, *data, item['analysis'], item['safety'],

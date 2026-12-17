@@ -26,10 +26,29 @@ REVISIONS = {
 }
 
 
+# The wrapped-block revision leaves existing non-wrapped assignments intact,
+# including the previous revision's report_counter protocol.
+WRAPPED = {
+    'page_furniture.py': '1e8f1101aba141a590db4e189453b3812e6f2697df6321e2d4d6ff69fe77e493',
+    'page_furniture_contract.py': 'b104fa420ab2b79ec3d8a6b6fec5fc4a2915bfeef6d20b8699f81ad2f203a408',
+    'furniture_batches.py': '2323e07cf2efb0ee5341eedebfbe9b167da6e1a21596d72dee1fdba69ab6db3b',
+    'recordprep-page-furniture-tools.ts': 'd1ecb33e7da10e9d97a4e1d41a45b3a8b88903202f2f76adca18cea56aa24409',
+}
+
+
 def checkpoint_config(config, groups):
+    resources = config.get('resources', {})
+    # Only the final sidecar's JSON formatting and byte-size check changed.
+    if resources.get('page_furniture.py') == '8a59c15155225d289472388933f0cf23c65123e9ea37973e0dbea92fb5fbc755':
+        resources = resources | {'page_furniture.py': WRAPPED['page_furniture.py']}
+        config = dict(config, resources=resources)
+    if any(group['basis'] == 'wrapped' for group in groups.values()):
+        return config
+    if all(resources.get(name) == WRAPPED.get(name, current) for name, (current, _) in REVISIONS.items()):
+        resources = resources | {name: current for name, (current, _) in REVISIONS.items()}
+        config = dict(config, resources=resources)
     if any(group['basis'] == 'report_counter' for group in groups.values()):
         return config
-    resources = config.get('resources', {})
     if not all(resources.get(name) == current for name, (current, _) in REVISIONS.items()):
         return config
     previous = {name: old for name, (_, old) in REVISIONS.items()}

@@ -94,6 +94,14 @@ def batches(doc, tables, groups, numbered, phase, analysis, budget, stop):
         counters_only = bool(local) and all(g['basis'] == 'official' for g in local.values())
         task = dict(phase=phase, kind=doc['kind'], breaks=[str(n) for n in range(start, end)],
                     groups=local, pages={})
+        if any(g['basis'] == 'wrapped' for g in local.values()):
+            task['wrapped_rule'] = (
+                'A wrapped group repeats identical words and punctuation across page_count consecutive '
+                'pages with varying line breaks. Read each page’s component IDs together in source order. '
+                'Repetition is not permission to remove body text, table entries, dates or restrictions. '
+                + ('Check every component ID independently. Keep ambiguous components.' if safety else
+                   'Only running_header (top), running_footer (bottom), keep or uncertain are allowed. '
+                   'List all exceptional component IDs in keep.'))
         if any(g['basis'] == 'report_counter' for g in local.values()):
             task['report_counter_rule'] = (
                 'A report_counter is a possible internal page number below a repeated footer, '

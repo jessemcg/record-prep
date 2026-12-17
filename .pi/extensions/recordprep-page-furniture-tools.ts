@@ -27,6 +27,7 @@ function issues(task: any, answer: any): string[] {
   if (analysis) {
     check('groups', Object.keys(task.groups), id => {
       const g = task.groups[id];
+      if (g.basis === 'wrapped') return ['keep', 'uncertain', g.edge === 'top' ? 'running_header' : 'running_footer'];
       const roles = ['keep', 'uncertain', 'pagination'];
       if (g.basis !== 'official' && g.basis !== 'report_counter') roles.push('print_stamp', 'decorative', g.edge === 'top' ? 'running_header' : 'running_footer');
       return roles;

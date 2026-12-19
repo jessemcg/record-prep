@@ -1746,15 +1746,21 @@ def _run_furniture(root, project_dir):
         static = preflight.stage_static_components(project_dir, skill)
         static['tool_schema_proxy_chars'] = len(_read(project_dir / 'extensions' / extension))
         fixed = preflight.extraction_request_chars(static, source_payload_chars=0, prompt_chars=256)
-        available = (capacity.headroom_tokens - (fixed + 2) // 3 if capacity.known
-                     else planner.TARGET + planner.INSPECTION)
-        inspection = min(planner.INSPECTION, max(0, available // 2))
-        return min(planner.TARGET, available - inspection)
+        available = capacity.headroom_tokens - (fixed + 2) // 3 if capacity.known else None
+        inspection = (planner.INSPECTION if available is None else
+                      min(planner.INSPECTION, max(0, available // 2)))
+        return planner.Budget(None if available is None else available - inspection,
+                              capacity.max_output_tokens or None)
 
     def generate(task, batch, config):
         _check_stop()
         label = f"page furniture {task['phase']} pages {min(batch)}–{max(batch)}"
-        prompt = skill_launch(skill, f'Use the supplied {task["phase"]} assignment. Call submit_furniture directly unless a specific page is ambiguous.')
+        scope = 'the complete document' if task['whole_document'] else 'one section of the document'
+        prompt = skill_launch(skill, f'All assigned pages belong to the same identified {task["kind"]}. '
+                              f'Review {scope} together for {task["phase"]}. Check for embedded papers. '
+                              'Call submit_furniture when ready.')
+        if capacity.max_output_tokens and planner.output_estimate(task) > capacity.max_output_tokens:
+            raise preflight.PreflightError(f'{label}: one break exceeds the model output allowance.')
         size = fixed + 3 * (planner.estimate(task) + inspection)
         decision = preflight.check_individual_request(capacity, size, label=label, output_chars=0)
         if decision.level == 'warn':

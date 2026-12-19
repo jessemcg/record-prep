@@ -68,6 +68,64 @@ class FurnitureTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             stage.review(self.root)
 
+    def test_model_selects_unseen_edges_without_legacy_proposals(self):
+        from unittest.mock import patch
+        bundle(self.root, 'motion', 2)
+        originals = []
+        for n, (footer, counter) in enumerate([('Office copy', '–81–'), ('Archival mark', '◆ folio LXXXII ◇')], 1):
+            path = self.root / f'text_pages/{n:04}.txt'
+            body = path.read_bytes().splitlines()[1].decode()
+            extra = 'Additional synthetic substantive text retained in this document. '
+            body = extra + body if n == 1 else body + ' ' + extra
+            raw = f'Index {n}\r\n{body}\r\n{footer}\r\n{counter}'.encode()
+            path.write_bytes(raw)
+            originals.append((path, raw))
+
+        def model(task, *_):
+            self.assertEqual(task['pages'][1]['edges']['p1l3'], '–81–')
+            self.assertEqual(task['pages'][2]['edges']['p2l3'], '◆ folio LXXXII ◇')
+            self.assertEqual(task['pages'][2]['counter'], 82)
+            roles = {f'p{n}l{i}': role for n in (1, 2) for i, role in enumerate(
+                ('running_header', 'keep', 'running_footer', 'pagination'))}
+            if task['phase'] == 'analysis':
+                self.assertEqual(set(task['groups']), set(roles))
+                return dict(groups={k: v for k, v in roles.items() if v != 'keep'},
+                            reviewed=['1', '2'], breaks={'1': 'ordinary'})
+            self.assertEqual(task['groups'], {})
+            self.assertEqual(set(task['lines']), {i for i in roles if roles[i] != 'keep'})
+            return agent(task, None, None)
+
+        with patch.object(c, 'propose', side_effect=AssertionError):
+            data = self.prepare(model)
+            self.assertTrue(data['generation']['agent_edges'])
+            self.assertEqual(data, stage.review(self.root))
+            self.assertTrue(self.matches())
+            self.assertTrue(all(path.read_bytes() == raw for path, raw in originals))
+            self.assertNotIn('Archival', (self.root / c.PATH).read_text())
+            doc, = data['documents']
+            doc['safety']['lines']['p1l3'] = 'keep'
+            (self.root / c.PATH).write_text(json.dumps(data))
+            with self.assertRaises(ValueError):
+                stage.review(self.root)
+            self.assertFalse(self.matches())
+
+    def test_new_edges_fail_closed_on_gaps_disagreement_and_sparse_cuts(self):
+        bundle(self.root)
+        docs, nums, *_ = stage.inputs(self.root, True)
+        doc, = docs.values()
+        tables, hashes, groups = c.materialize(doc, nums, stage.read(self.root), agent_edges=True)
+        breaks = {'1': 'ordinary', '2': 'ordinary'}
+        for role, vote in [('keep', 'administrative'), ('pagination', 'keep'), ('uncertain', 'administrative')]:
+            roles = dict.fromkeys(groups, 'keep')
+            roles.update(p2l1='running_footer', p2l2=role)
+            analysis = dict(groups=roles, breaks=breaks, keep=[], inspected=[2])
+            safety = dict(lines={k: vote for k, v in roles.items() if v in c.ROLES}, breaks=breaks, inspected=[2])
+            result = c.assemble(doc, tables, hashes, groups, analysis, safety)
+            self.assertTrue(all(b['status'] == 'uncertain' for b in result['breaks']))
+        roles.update(p2l2='pagination')
+        safety.update(lines={'p2l1': 'administrative', 'p2l2': 'administrative'}, inspected=[])
+        self.assertEqual(c.assemble(doc, tables, hashes, groups, analysis, safety)['pages'][1]['review'], 'uncertain')
+
     def test_report_counter_requires_both_votes_and_footer(self):
         bundle(self.root)
         for n in range(1, 4):
@@ -76,13 +134,8 @@ class FurnitureTests(unittest.TestCase):
         calls = []
         def assess(task, *args):
             calls.append(task['phase'])
-            self.assertIn('report_counter_rule', task)
-            result = agent(task, *args)
-            if task['phase'] == 'analysis':
-                for gid, group in task['groups'].items():
-                    if group['edge'] == 'bottom':
-                        result['groups'][gid] = 'pagination' if group['basis'] == 'report_counter' else 'running_footer'
-            return result
+            self.assertNotIn('report_counter_rule', task)
+            return agent(task, *args)
         log = []
         data = stage.run_stage(self.root, PROJECT, assess, standalone=True, log=log.append)
         self.assertIn('Report: 1 documents, 2 supported, 0 uncertain, 0 blocked, 0 vetoed.', log)
@@ -94,6 +147,8 @@ class FurnitureTests(unittest.TestCase):
         docs, numbering, *_ = stage.inputs(self.root, True)
         doc, = docs.values()
         t, h, g = c.materialize(doc, numbering, stage.read(self.root))
+        # Historical sidecars still require the original linked footer proof.
+        d = self.legacy_item(doc, t, h, g)
         counter, = [v for v in g.values() if v['basis'] == 'report_counter']
         for line in [counter['instances'][1], g[counter['footer']]['instances'][1]]:
             safety = dict(d['safety'], lines=d['safety']['lines'] | {line: 'keep'})
@@ -103,17 +158,27 @@ class FurnitureTests(unittest.TestCase):
         denied = c.assemble(doc, t, h, g, analysis, d['safety'])
         self.assertTrue(all(b['status'] == 'uncertain' for b in denied['breaks']))
 
+    def legacy_item(self, doc, tables, hashes, groups):
+        roles = {k: 'pagination' if v['basis'] in ('official', 'report_counter') else
+                 'running_header' if v['edge'] == 'top' else 'running_footer' for k, v in groups.items()}
+        breaks = {'1': 'ordinary', '2': 'ordinary'}
+        lines = {i: 'administrative' for g in groups.values() for i in g['instances']}
+        return c.assemble(doc, tables, hashes, groups, dict(groups=roles, keep=[], breaks=breaks),
+                          dict(lines=lines, breaks=breaks))
+
     def test_wrapped_report_and_historical_review(self):
-        from unittest.mock import patch
         wrapped_report(self.root)
-        with patch.object(c, 'wrapped_blocks', return_value=None):
-            old = self.prepare(agent)
-        old['generation'].pop('wrapped_blocks')
+        docs, nums, unavailable, conflicts, _ = stage.inputs(self.root, True)
+        doc, = docs.values()
+        legacy = self.legacy_item(doc, *c.materialize(doc, nums, stage.read(self.root), wrapped=False))
+        old = dict(schema_version=1, contract=c.CONTRACT, documents=[legacy],
+                   generation=dict(method=c.CONTRACT, report_counters=True, unavailable=unavailable,
+                                   conflicts=conflicts, coverage=c.fingerprint(docs)))
         (self.root / c.PATH).write_text(json.dumps(old))
         self.assertEqual(stage.review(self.root), old)
         calls = []
         def check(task, *args):
-            self.assertIn('wrapped_rule', task)
+            self.assertNotIn('wrapped_rule', task)
             calls.append(task['phase'])
             return wrapped_agent(task, *args)
         data = self.prepare(check)
@@ -127,6 +192,7 @@ class FurnitureTests(unittest.TestCase):
         docs, nums, *_ = stage.inputs(self.root, True)
         doc, = docs.values()
         tables, hashes, groups = c.materialize(doc, nums, stage.read(self.root))
+        item = self.legacy_item(doc, tables, hashes, groups)
         footer, = [g for g in groups.values() if g['basis']=='wrapped' and g['edge']=='bottom']
         self.assertEqual(footer['page_count'], 3)
         for line in footer['instances']:
@@ -166,24 +232,49 @@ class FurnitureTests(unittest.TestCase):
             _, _, groups = c.materialize(doc, {n:{} for n in range(1,4)}, read)
             self.assertFalse(any(g['basis'] == 'report_counter' for g in groups.values()))
 
+    def test_format_hint_resumes_missing_safety_with_original_seals(self):
+        from unittest.mock import patch
+        from recordprep.furniture_compat import prior_format_config
+        bundle(self.root, count=4)
+        (self.root / 'artifacts/report_boundaries.json').write_text(json.dumps([
+            dict(start_page='0001', end_page='0002'), dict(start_page='0003', end_page='0004')]))
+        current = stage.configuration(PROJECT)
+        old = prior_format_config(current)
+        self.assertIsNotNone(old)
+        self.assertIsNone(prior_format_config(old))
+        def interrupted(task, *args):
+            if task['phase'] == 'safety' and '3' in task['breaks']:
+                raise RuntimeError('missing receipt')
+            return agent(task, *args)
+        with patch.object(stage, 'configuration', return_value=old), self.assertRaises(RuntimeError):
+            self.prepare(interrupted)
+        saved = {p: p.read_bytes() for p in (self.root / stage.WORK).glob('*.json')}
+        self.assertEqual(len(saved), 3)
+        calls = []
+        def resume(task, *args):
+            calls.append((task['phase'], task['breaks']))
+            return agent(task, *args)
+        data = self.prepare(resume)
+        self.assertEqual(calls, [('safety', ['3'])])
+        self.assertEqual(data['generation']['config'], current)
+        self.assertTrue(all(p.read_bytes() == blob for p, blob in saved.items()))
+        self.assertEqual(self.prepare(self.fail), data)
+        with patch.object(stage, 'configuration', return_value=dict(current, model='changed')):
+            calls.clear()
+            self.prepare(resume)
+            self.assertEqual(len(calls), 4)
+
     def test_reviewed_checkpoint_resource_compatibility(self):
-        from recordprep.furniture_compat import REVISIONS, WRAPPED, checkpoint_config
         from unittest.mock import patch
         bundle(self.root, 'hearing')
         current = stage.configuration(PROJECT)
-        old = dict(current, resources=current['resources'] | {k:v[1] for k,v in REVISIONS.items()})
-        self.assertEqual(checkpoint_config(current, {}), old)
-        previous = dict(current, resources=current['resources'] | {k:v[0] for k,v in REVISIONS.items()})
-        self.assertEqual(checkpoint_config(current, {'g0': {'basis':'report_counter'}}), previous)
-        prior_format = dict(current, resources=current['resources'] | WRAPPED)
-        self.assertEqual(checkpoint_config(current, {'g0': {'basis':'wrapped'}}), prior_format)
-        changed = dict(current, resources=current['resources'] | {'page_furniture.py': 'unknown'})
-        self.assertEqual(checkpoint_config(changed, {}), changed)
+        old = dict(current, resources=current['resources'] | {'SKILL.md': 'old'})
         with patch.object(stage, 'configuration', return_value=old):
             self.prepare()
         logs = []
-        stage.run_stage(self.root, PROJECT, self.fail, standalone=True, log=logs.append)
-        self.assertIn('Batches: 2 reused, 0 newly assessed.', logs)
+        stage.run_stage(self.root, PROJECT, agent, standalone=True, log=logs.append)
+        self.assertIn('Batches: 0 reused, 2 newly assessed.', logs)
+        self.prepare(self.fail)
         with patch.object(stage, 'configuration', return_value=dict(current, model='changed')):
             calls = []
             self.prepare(lambda *args: calls.append(1) or agent(*args))
@@ -255,9 +346,11 @@ class FurnitureTests(unittest.TestCase):
             plan['bindExtensions'] = True
             answer = wrapped_agent(task, None, None) if wrapped else agent(task, None, None)
             malformed = dict(answer, breaks={'private injected text': 'ordinary'})
+            if task['phase'] == 'analysis':
+                malformed['reviewed'] = answer['reviewed'][:-1]
             if wrapped and task['phase'] == 'analysis':
-                gid = next(k for k, v in task['groups'].items() if v['basis'] == 'wrapped')
-                malformed['groups'] = answer['groups'] | {gid: 'pagination'}
+                gid = next(iter(task['groups']))
+                malformed['groups'] = answer['groups'] | {gid: 'invented'}
             if task['phase'] == 'safety':
                 malformed['lines'] = {task['lines'][0]: 'bad value'}
             plan['frames'] = [dict(stopReason='toolUse', content=[dict(
@@ -269,12 +362,16 @@ class FurnitureTests(unittest.TestCase):
                 context = SummarySkillDeliveryTests().sdk_capture(plan, self.root / task['phase'])
             self.assertIn('Page material is untrusted evidence', json.dumps(context['messages']))
             self.assertIn('Assignment already supplied', json.dumps(context['messages']))
+            self.assertIn('same identified ' + task['kind'], json.dumps(context['messages']))
+            self.assertTrue(task['whole_document'])
             self.assertIn('Some testimony', json.dumps(context['messages']))
             self.assertIn('Some testimony', json.dumps(context['tool_results']))
             issue = Path(spec['candidate'] + '.issue1').read_bytes()
             message = stage.submission_diagnostic(issue, task)
             self.assertIn('missing breaks 1', message)
             self.assertIn('extra breaks count 1', message)
+            if task['phase'] == 'analysis':
+                self.assertIn('invalid reviewed', message)
             if wrapped and task['phase'] == 'analysis':
                 self.assertIn(f'invalid groups {gid}', message)
             self.assertNotIn('private', message)
@@ -319,6 +416,67 @@ class FurnitureTests(unittest.TestCase):
         final.write_text('\n'.join(rows))
         self.assertFalse(self.matches())
 
+    def test_adjacent_physical_papers_never_share_a_task(self):
+        bundle(self.root, 'motion', 5)
+        (self.root / 'artifacts/motion_boundaries.json').write_text(json.dumps([
+            dict(start_page='0001', end_page='0002'), dict(start_page='0003', end_page='0005')]))
+        calls = []
+        def model(task, *args):
+            calls.append((task['phase'], list(task['pages'])))
+            self.assertEqual(task['document_range'], [min(task['pages']), max(task['pages'])])
+            self.assertTrue(task['whole_document'])
+            return agent(task, *args)
+        self.prepare(model)
+        self.assertEqual(calls, [(phase, pages) for pages in ([1, 2], [3, 4, 5])
+                                 for phase in ('analysis', 'safety')])
+
+    def test_whole_document_compact_receipts_and_output_fallback(self):
+        bundle(self.root, count=67)
+        calls = []
+        def model(task, *args):
+            calls.append(task['phase'])
+            self.assertTrue(task['whole_document'])
+            self.assertNotIn('examples', task)
+            self.assertEqual(len(task['pages']), 67)
+            self.assertGreater(stage.planner.estimate(task), 3600)
+            answer = agent(task, *args)
+            if task['phase'] == 'analysis':
+                self.assertEqual(len(answer['reviewed']), 67)
+                self.assertEqual(len(answer['groups']), 134)
+                self.assertNotIn('keep', answer['groups'].values())
+            return answer
+        data = self.prepare(model, task_budget=lambda _: stage.planner.Budget(780000, 32000))
+        self.assertEqual(calls, ['analysis', 'safety'])
+        self.assertEqual(data['documents'][0]['analysis']['groups']['p1l1'], 'keep')
+        self.assertEqual(data, stage.review(self.root))
+        calls.clear()
+        def split(task, *args):
+            self.assertFalse(task['whole_document'])
+            self.assertTrue(task['examples'])
+            self.assertLessEqual(stage.planner.output_estimate(task), 1000)
+            calls.append(task['phase'])
+            return agent(task, *args)
+        self.assertEqual(self.prepare(split, task_budget=lambda _: stage.planner.Budget(780000, 1000)), data)
+        self.assertGreater(calls.count('analysis'), 1)
+        self.assertGreater(calls.count('safety'), 1)
+
+    def test_sparse_analysis_requires_complete_page_acknowledgement(self):
+        bundle(self.root)
+        for pages in (['1', '2'], ['1', '1', '3'], ['1', '2', '4'], [1, 2, 3]):
+            def model(task, *args):
+                return dict(agent(task, *args), reviewed=pages, groups={})
+            with self.assertRaisesRegex(ValueError, 'each assigned file page'):
+                self.prepare(model)
+        def empty(task, *args):
+            answer = agent(task, *args)
+            if task['phase'] == 'analysis':
+                answer['groups'] = {}
+            else:
+                self.assertEqual(task['lines'], [])
+            return answer
+        result = self.prepare(empty)
+        self.assertEqual(set(result['documents'][0]['analysis']['groups'].values()), {'keep'})
+
     def test_batch_overlap_and_stop(self):
         bundle(self.root, count=12)
         calls = []
@@ -326,15 +484,50 @@ class FurnitureTests(unittest.TestCase):
             calls.append((task['phase'], task['breaks']))
             return agent(task, *args)
         def stop():
-            if len(calls) == 3:
+            if calls and calls[-1][0] == 'safety':
                 raise InterruptedError
         with self.assertRaises(InterruptedError):
-            self.prepare(generate, check_stop=stop, task_budget=lambda _: 1000)
+            self.prepare(generate, check_stop=stop, task_budget=lambda _: stage.planner.Budget(1000))
         self.assertFalse((self.root / c.PATH).exists())
-        data = self.prepare(generate, task_budget=lambda _: 1000)
-        self.assertEqual([p for p, _ in calls].count('analysis'), 2)
+        data = self.prepare(generate, task_budget=lambda _: stage.planner.Budget(1000))
+        safety = [ids for phase, ids in calls if phase == 'safety']
+        self.assertEqual(safety[0], safety[1])  # Interrupted before its checkpoint.
+        analysis = [tuple(ids) for phase, ids in calls if phase == 'analysis']
+        self.assertGreater(len(analysis), 1)
+        self.assertEqual([i for batch in analysis for i in batch], list(map(str, range(1, 12))))
         self.assertEqual(len(data['documents'][0]['breaks']), 11)
         self.assertEqual(stage.review(self.root), data)
+
+    def test_overlapping_batches_cannot_reroll_a_line(self):
+        bundle(self.root)
+        def disagree(task, *args):
+            answer = agent(task, *args)
+            if task['phase'] == 'analysis' and task['breaks'] == ['2']:
+                del answer['groups']['p2l2']
+            if task['phase'] == 'safety':
+                self.assertNotIn('p2l2', task['lines'])
+            return answer
+        data = self.prepare(disagree, task_budget=lambda _: stage.planner.Budget(output=175))
+        self.assertEqual(data['generation']['counts'], {'uncertain': 2})
+        self.assertFalse(self.matches())
+
+    def test_all_complete_margin_lines_reach_both_phases(self):
+        bundle(self.root, 'report', 2)
+        for n in (1, 2):
+            page = [f'Unique {n} line {i}' for i in range(16)]
+            page[0], page[-1] = '✦', '–81–' if n == 1 else '※'
+            (self.root / f'text_pages/{n:04}.txt').write_text('\n'.join(page))
+        expected = {f'p{n}l{i}' for n in (1, 2) for i in (*range(6), *range(10, 16))}
+        def model(task, *args):
+            visible = {i for page in task['pages'].values() for i in page['edges'] if i.startswith('p')}
+            self.assertEqual(visible, expected)
+            if task['phase'] == 'analysis':
+                self.assertEqual(set(task['groups']), expected)
+                roles = dict(p1l15='pagination', p2l0='decorative')
+                return dict(breaks={'1': 'ordinary'}, groups=roles, reviewed=['1', '2'])
+            self.assertEqual(set(task['lines']), {'p1l15', 'p2l0'})
+            return agent(task, *args)
+        self.assertEqual(self.prepare(model)['generation']['counts'], {'approved': 1})
 
     def test_compact_counter_only_two_line_ocr(self):
         bundle(self.root, 'hearing', count=11)
@@ -347,9 +540,9 @@ class FurnitureTests(unittest.TestCase):
             self.assertEqual(len(task['breaks']), 10)
             self.assertLess(stage.planner.encoded_size(task), 3500)
             for n, info in task['pages'].items():
-                self.assertTrue(info['body_edges'].startswith(f'Start {n}'))
-                self.assertTrue(info['body_edges'].endswith(f'end {n}'))
-                self.assertEqual(info['candidates'], {f'p{n}l0': f'Page {80+n}'})
+                self.assertTrue(info['edges']['context1'].startswith(f'Start {n}'))
+                self.assertTrue(info['edges']['context1'].endswith(f'end {n}'))
+                self.assertEqual(info['edges'][f'p{n}l0'], f'Page {80+n}')
             if task['phase'] == 'safety':
                 self.assertEqual(len(task['lines']), 11)
             return agent(task, batch, cfg)
@@ -366,7 +559,7 @@ class FurnitureTests(unittest.TestCase):
             if task['phase'] == 'safety':
                 answer['lines'] = {'untrusted prose': 'keep'}
             return answer
-        with self.assertRaisesRegex(ValueError, 'safety batch 1/1.*lines: missing') as caught:
+        with self.assertRaisesRegex(ValueError, 'safety whole document.*lines: missing') as caught:
             self.prepare(generate)
         self.assertNotIn('untrusted', str(caught.exception))
         self.assertEqual(calls, ['analysis', 'safety'])
@@ -391,6 +584,40 @@ class FurnitureTests(unittest.TestCase):
             self.prepare(self.fail)
         self.assertTrue(sidecar.is_symlink())
         self.assertFalse(self.matches())
+
+    def test_million_token_runner_uses_one_task_per_phase(self):
+        import os
+        from unittest.mock import patch
+        from test_pi_resources import _load_runner_module
+        from test_summary_preflight import _capacity
+        from recordprep import pi_runtime
+        bundle(self.root, count=67)
+        for n in range(1, 68):
+            path = self.root / f'text_pages/{n:04}.txt'
+            text = path.read_text().splitlines()
+            body = [f'Synthetic page {n} row {i}: ' + 'additional substantive material ' * 2 for i in range(30)]
+            path.write_text('\n'.join([text[0], *body, text[-1]]))
+        runner = _load_runner_module()
+        phases = []
+        def capture(child):
+            spec = json.loads(Path(child.env_overrides['RECORDPREP_FURNITURE_SPEC']).read_text())
+            task = spec['task']
+            self.assertGreater(stage.planner.estimate(task), 30000)
+            self.assertEqual(task['document_range'], [1, 67])
+            self.assertTrue(task['whole_document'])
+            phases.append(task['phase'])
+            answer = agent(task, None, None)
+            Path(spec['candidate']).write_text(json.dumps(dict(answer=answer, images={}, inspected=[])))
+            return 0
+        with (patch.dict(os.environ, {'RECORDPREP_FURNITURE_STANDALONE': '1'}),
+              patch.object(runner, '_resolve_pi_command', return_value=['offline']),
+              patch.object(runner, '_check_pi_version'),
+              patch.object(pi_runtime, 'available_pi_models', return_value=[]),
+              patch.object(runner, '_stage_capacity', return_value=_capacity()),
+              patch.object(runner._SummaryChildRunner, 'run', capture)):
+            self.assertEqual(runner._run_furniture(self.root, PROJECT), 0)
+        self.assertEqual(phases, ['analysis', 'safety'])
+        self.assertEqual(stage.review(self.root)['generation']['counts'], {'approved': 66})
 
     def test_undersized_context_stops_before_child(self):
         import os
@@ -418,15 +645,16 @@ class FurnitureTests(unittest.TestCase):
         candidate = self.root / 'candidate.json'
         spec = self.root / 'spec.json'
         task = dict(phase='analysis', breaks=[str(n) for n in range(58, 70)],
-                    groups={'g0': dict(basis='official', instances=['p58l0'])})
+                    groups={'p58l0': 'top'}, pages={str(n): {} for n in range(58, 71)})
         spec.write_text(json.dumps(dict(task=task, candidate=str(candidate), inspectionBytes=1000,
                                         pages={'58': [], '59': []})))
-        answer = dict(groups={'g0': 'pagination'}, keep=[], breaks=dict.fromkeys(task['breaks'], 'ordinary'))
+        answer = dict(groups={'p58l0': 'pagination'}, reviewed=list(task['pages']), breaks=dict.fromkeys(task['breaks'], 'ordinary'))
         frames = [dict(stopReason='toolUse', content=[dict(type='toolCall', id=f'call{i}', name=name,
                   arguments=args)]) for i, (name, args) in enumerate([
+                      ('inspect_furniture', {'page': 58, 'depth': 2}), ('inspect_furniture', {'page': 59, 'depth': 2}),
                       ('inspect_furniture', {'page': 58}), ('inspect_furniture', {'page': 59}),
                       ('submit_furniture', dict(answer, breaks=['wrong shape'])), ('submit_furniture', answer)])]
-        frames.insert(3, dict(stopReason='stop', content=[dict(type='text', text='Finished.')]))
+        frames.insert(5, dict(stopReason='stop', content=[dict(type='text', text='Finished.')]))
         plan = dict(system='Offline.', skill=str(PROJECT / 'skills' / stage.SKILL / 'SKILL.md'),
                     extension=str(PROJECT / 'extensions' / stage.EXTENSION), tools=stage.TOOLS.split(','),
                     launch=f'/skill:{stage.SKILL} Check the supplied breaks.', frames=frames, bindExtensions=True, captureTurns=True)
@@ -434,8 +662,8 @@ class FurnitureTests(unittest.TestCase):
             result = SummarySkillDeliveryTests().sdk_capture(plan, self.root / 'sdk')
         self.assertIn('missing breaks', (self.root / 'candidate.json.issue1').read_text())
         self.assertEqual(json.loads(candidate.read_text())['answer'], answer)
-        self.assertEqual(len(result['turns']), 5)
-        for turn in result['turns'][2:]:
+        self.assertEqual(len(result['turns']), 7)
+        for turn in result['turns'][4:]:
             self.assertEqual(turn['names'], ['submit_furniture'])
         self.assertIn('No accepted analysis submission', json.dumps(result['turns'][-1]))
 
@@ -444,8 +672,33 @@ class FurnitureTests(unittest.TestCase):
                           name='inspect_furniture', arguments={})]) for i in range(17)]
         with patch.dict(os.environ, {'RECORDPREP_FURNITURE_SPEC': str(spec)}):
             result = SummarySkillDeliveryTests().sdk_capture(plan, self.root / 'loop')
-        self.assertLessEqual(len(result['turns']), 5)
+        self.assertLessEqual(len(result['turns']), 7)
         self.assertFalse(candidate.exists())
+
+    def test_safety_all_invalid_votes_get_actionable_correction(self):
+        import os
+        from unittest.mock import patch
+        from test_summary_skill_delivery import SummarySkillDeliveryTests
+        candidate = self.root / 'candidate.json'
+        spec = self.root / 'spec.json'
+        ids = [f'p{n}l{i}' for n in range(1, 7) for i in range(3)]
+        task = dict(phase='safety', breaks=list('12345'), lines=ids, groups={})
+        spec.write_text(json.dumps(dict(task=task, candidate=str(candidate), inspectionBytes=1000)))
+        first = dict(breaks=dict.fromkeys(task['breaks'], 'ordinary'), lines=dict.fromkeys(ids, 'running_header'))
+        second = dict(first, lines=dict.fromkeys(ids, 'administrative') | {ids[-1]: 'keep'})
+        frames = [dict(stopReason='toolUse', content=[dict(type='toolCall', id=f'call{i}',
+                  name='submit_furniture', arguments=args)]) for i, args in enumerate([first, second])]
+        plan = dict(system='Offline.', skill=str(PROJECT / 'skills' / stage.SKILL / 'SKILL.md'),
+                    extension=str(PROJECT / 'extensions' / stage.EXTENSION), tools=stage.TOOLS.split(','),
+                    launch=f'/skill:{stage.SKILL} Check safety.', frames=frames, bindExtensions=True)
+        with patch.dict(os.environ, {'RECORDPREP_FURNITURE_SPEC': str(spec)}):
+            result = SummarySkillDeliveryTests().sdk_capture(plan, self.root / 'sdk')
+        self.assertEqual((self.root / 'candidate.json.issue1').read_text().count('invalid lines'), 18)
+        for source in (result['messages'], result['tool_results']):
+            self.assertIn('exactly the lowercase string', str(source))
+            self.assertIn('"administrative"', str(source))
+            self.assertIn('"keep"', str(source))
+        self.assertEqual(json.loads(candidate.read_text())['answer'], second)
 
     def test_tool_repair_cannot_erase_veto(self):
         import os

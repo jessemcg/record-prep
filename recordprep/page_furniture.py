@@ -123,7 +123,7 @@ def _commit(path, value, guard):
 
 def submission_diagnostic(data, task):
     """Allow only fixed error codes and IDs from the Python worklist."""
-    safe = {'invalid object', 'extra fields', 'missing keep', 'invalid keep'}
+    safe = {'invalid object', 'extra fields', 'invalid reviewed'}
     for field in ('groups', 'lines', 'breaks'):
         safe.add('missing ' + field)
         for key in task.get(field, ()):
@@ -134,11 +134,11 @@ def submission_diagnostic(data, task):
     return 'Invalid submission; details withheld.'
 
 
-def _validate(phase, answer, groups, lines, breaks):
-    def decisions(field, expected, allowed):
+def _validate(phase, answer, groups, lines, breaks, pages):
+    def decisions(field, expected, allowed, *, sparse=False):
         values = answer.get(field)
         c.require(isinstance(values, dict), f'Missing or invalid {field} object.')
-        missing = set(expected) - values.keys()
+        missing = set() if sparse else set(expected) - values.keys()
         extra = values.keys() - set(expected)
         invalid = [i for i in expected if i in values and
                    (not isinstance(values[i], str) or values[i] not in allowed)]
@@ -148,30 +148,28 @@ def _validate(phase, answer, groups, lines, breaks):
     c.require(isinstance(answer, dict), 'Expected a decision object.')
     decisions('breaks', breaks, {'ordinary', 'uncertain', 'new_paper'})
     if phase == 'analysis':
-        decisions('groups', groups, c.ROLES | {'keep', 'uncertain'})
-        keep = answer.get('keep')
-        c.require(isinstance(keep, list) and all(isinstance(i, str) and i in lines for i in keep)
-                  and len(set(keep)) == len(keep), 'Missing, duplicate or unknown keep IDs.')
+        reviewed = answer.get('reviewed')
+        c.require(isinstance(reviewed, list) and all(isinstance(i, str) for i in reviewed)
+                  and len(reviewed) == len(pages) and set(reviewed) == set(map(str, pages)),
+                  'Expected each assigned file page exactly once in reviewed.')
+        decisions('groups', groups, c.ROLES | {'uncertain'}, sparse=True)
         for gid, role in answer['groups'].items():
-            group = groups[gid]
-            c.require(role not in ('running_header', 'running_footer') or
-                      group['edge'] == ('top' if role == 'running_header' else 'bottom'),
-                      f'Wrong edge for {gid}.')
-            if group['basis'] == 'wrapped':
-                expected = 'running_header' if group['edge'] == 'top' else 'running_footer'
-                c.require(role in (expected, 'keep', 'uncertain'), f'Invalid block role for {gid}.')
-            c.require(group['basis'] not in ('official', 'report_counter') or role in ('pagination', 'keep', 'uncertain'),
-                      f'Invalid counter role for {gid}.')
+            c.require(role not in ('running_header', 'running_footer') or groups[gid] in
+                      ('either', 'top' if role == 'running_header' else 'bottom'), f'Wrong edge for {gid}.')
     else:
         decisions('lines', lines, {'administrative', 'keep'})
-    c.require(set(answer) == ({'groups', 'keep', 'breaks'} if phase == 'analysis' else {'lines', 'breaks'}),
+    c.require(set(answer) == ({'groups', 'reviewed', 'breaks'} if phase == 'analysis' else {'lines', 'breaks'}),
               'Unexpected fields for this phase.')
 
 
 def assess(root, doc, tables, hashes, groups, numbered, config, generate, stop,
-           budget=planner.TARGET, log=print, stats=None):
-    from .furniture_compat import checkpoint_config
-    key = c.fingerprint([doc, hashes, groups, checkpoint_config(config, groups)])
+           budget=planner.Budget(), log=print, stats=None):
+    from .furniture_compat import prior_format_config
+    def document_key(settings):
+        return c.fingerprint(['document-edges-1', doc, hashes, groups, settings])
+    key = document_key(config)
+    previous = prior_format_config(config)
+    prior_key = document_key(previous) if previous is not None else None
     work = root / WORK
     work.mkdir(mode=0o700, exist_ok=True)
     _check_directory(work)
@@ -182,21 +180,27 @@ def assess(root, doc, tables, hashes, groups, numbered, config, generate, stop,
         for index, (evidence, batch) in enumerate(batches, 1):
             stop()
             breaks, local = evidence['breaks'], evidence['groups']
-            requested = {i for group in local.values() for i in group['instances']}
-            label = f'{phase} batch {index}/{len(batches)}, file pages {min(batch)}–{max(batch)}'
+            requested = set(local if phase == 'analysis' else evidence['lines'])
+            scope = 'whole document' if evidence['whole_document'] else f'part {index}/{len(batches)}'
+            label = f'{phase} {scope}, file pages {min(batch)}–{max(batch)}'
             log(f'{label}: {len(breaks)} breaks, {len(requested)} lines, '
                 f'~{planner.estimate(evidence)} task tokens including decisions.')
-            pin = c.fingerprint([key, evidence, analysis if phase == 'safety' else None])
+            dependency = analysis if phase == 'safety' else None
+            pin = c.fingerprint([key, evidence, dependency])
             path = work / f'{pin}.json'
             saved = c.optional(read(root), path.relative_to(root).as_posix())
+            saved_pin = pin
+            if saved is None and prior_key is not None:
+                saved_pin = c.fingerprint([prior_key, evidence, dependency])
+                saved = c.optional(read(root), (work / f'{saved_pin}.json').relative_to(root).as_posix())
             images, inspected = {}, []
             if saved is not None:
                 checkpoint = c.decode(saved)
                 answer = checkpoint['answer']
                 images, inspected = checkpoint['images'], checkpoint['inspected']
-                c.require(checkpoint['seal'] == c.fingerprint([pin, answer, images, inspected]))
+                c.require(checkpoint['seal'] == c.fingerprint([saved_pin, answer, images, inspected]))
                 c.require(isinstance(inspected, list) and all(type(n) is int and n in batch for n in inspected))
-                _validate(phase, answer, local, requested, breaks)
+                _validate(phase, answer, local, requested, breaks, batch)
                 try:
                     c.check_images(checkpoint, batch, read(root))
                 except (ValueError, FileNotFoundError):
@@ -204,7 +208,8 @@ def assess(root, doc, tables, hashes, groups, numbered, config, generate, stop,
             if saved is not None:
                 if stats is not None:
                     stats['reused'] += 1
-                log(f'{label}: reused checkpoint.')
+                origin = ' (prior submission format guidance)' if saved_pin != pin else ''
+                log(f'{label}: reused checkpoint{origin}.')
             else:
                 # The only correction is in the same tool session. Never pay for
                 # a blind retry, or reroll a valid conservative decision.
@@ -214,7 +219,7 @@ def assess(root, doc, tables, hashes, groups, numbered, config, generate, stop,
                 c.check_images({'images': images}, batch, read(root))
                 c.require(all(type(n) is int and n in batch for n in inspected))
                 try:
-                    _validate(phase, answer, local, requested, breaks)
+                    _validate(phase, answer, local, requested, breaks, batch)
                 except ValueError as exc:
                     raise ValueError(f'{label}: {exc} Completed work preserved.') from None
                 _commit(path, dict(answer=answer, images=images, inspected=inspected,
@@ -225,11 +230,13 @@ def assess(root, doc, tables, hashes, groups, numbered, config, generate, stop,
                 output['inspected'] = sorted(set(output.get('inspected', [])) | set(inspected))
             output['breaks'].update(answer['breaks'])
             if phase == 'analysis':
-                for gid, role in answer['groups'].items():
+                # Expand only after complete page acknowledgement. An omission
+                # on a shared page is a keep vote, not consent to a prior cut.
+                for gid in local:
+                    role = answer['groups'].get(gid, 'keep')
                     if output['groups'].get(gid, role) != role:
                         role = 'uncertain'
                     output['groups'][gid] = role
-                output['keep'] = sorted(set(output['keep']) | set(answer['keep']))
             else:
                 for line, decision in answer['lines'].items():
                     if output['lines'].get(line) != 'keep':
@@ -272,26 +279,27 @@ def run_stage(root, project, generate, *, standalone=False, check_stop=lambda: N
         result = []
         stats = c.Counter()
         total = sum(doc['first'] < doc['last'] for doc in docs.values())
-        budget = task_budget(config) if total and task_budget else planner.TARGET
+        budget = task_budget(config) if total and task_budget else planner.Budget()
         for doc in docs.values():
             if doc['first'] == doc['last']:
                 continue
-            tables, current, groups = c.materialize(doc, numbering, read(root), check_stop)
+            tables, current, groups = c.materialize(doc, numbering, read(root), check_stop, agent_edges=True)
             c.require(all(hashes[n] == digest for n, digest in current.items()))
             prior_doc = previous.get(doc['identity'], {})
             vetoes = []
             if (prior_doc.get('membership') == doc['membership'] and
                     {p['file_page']: p['sha256'] for p in prior_doc['pages']} == current):
                 vetoes = [b['left'] for b in prior_doc['breaks'] if b['veto']]
-            log(f"Document {len(result)+1}/{total}: {doc['kind']}, file pages {doc['first']}–{doc['last']}.")
+            log(f"Document {len(result)+1}/{total}: {doc['kind']}, {len(tables)} pages "
+                f"(file pages {doc['first']}–{doc['last']}).")
             analysis, safety = assess(root, doc, tables, current, groups, numbering, config,
                                       guarded_generate, check_stop, budget, log, stats)
             result.append(c.assemble(doc, tables, current, groups, analysis, safety, vetoes))
             log(f'Page furniture: {len(result)} documents reviewed.')
         counts = c.Counter(b['status'] for d in result for b in d['breaks'])
         payload = dict(schema_version=1, contract=c.CONTRACT, documents=result,
-                       generation=dict(config=config, inventory=len(docs), unavailable=unavailable, report_counters=True,
-                                       wrapped_blocks=True, method=c.CONTRACT, coverage=c.fingerprint(docs),
+                       generation=dict(config=config, inventory=len(docs), unavailable=unavailable, agent_edges=True,
+                                       method=c.CONTRACT, coverage=c.fingerprint(docs),
                                        checked_zero_kinds=[k for k in c.KINDS if k not in unavailable and
                                                            not any(item['kind'] == k for item in result)],
                                        conflicts=conflicts, checked_zero=not result, counts=dict(counts)))
@@ -329,7 +337,8 @@ def review(root):
         doc = docs[item['identity']]
         data = c.materialize(doc, numbered, read(root),
                              counters=payload['generation'].get('report_counters') is True,
-                             wrapped=payload['generation'].get('wrapped_blocks') is True)
+                             wrapped=payload['generation'].get('wrapped_blocks') is True,
+                             agent_edges=payload['generation'].get('agent_edges') is True)
         for phase in ('analysis', 'safety'):
             c.check_images(item[phase], data[0], read(root))
         rebuilt = c.assemble(doc, *data, item['analysis'], item['safety'],

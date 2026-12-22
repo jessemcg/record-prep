@@ -36,6 +36,19 @@ class InheritanceTests(unittest.TestCase):
             self.assertEqual(json.loads((root / 'staged.json').read_text()), {'enableSkillCommands': True, 'unrelated': [1]})
             self.assertEqual(path.read_bytes(), original)
 
+    def test_vte_theme_is_private_and_excludes_headless_stages(self):
+        with tempfile.TemporaryDirectory() as temp, patch.dict(
+            os.environ, RECORDPREP_CONFIG_DIR='', RECORDPREP_PI_VTE_STAGE='number_transcript_pages'
+        ):
+            root = Path(temp)
+            staged = root / 'staged.json'
+            paths.stage_pi_settings(root, staged)
+            self.assertEqual(json.loads(staged.read_text())['theme'], 'light/dark')
+            os.environ['RECORDPREP_PI_VTE_STAGE'] = 'identify_page_furniture'
+            paths.stage_pi_settings(root, staged)
+            self.assertNotIn('theme', json.loads(staged.read_text()))
+            self.assertFalse((root / 'settings.json').exists())
+
     def test_invalid_preferences_never_fall_back_or_repair(self):
         with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, RECORDPREP_CONFIG_DIR=''):
             root = Path(temporary)

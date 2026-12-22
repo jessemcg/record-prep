@@ -378,40 +378,13 @@ def _rgba_color(spec: str) -> Gdk.RGBA:
     return color
 
 
-TERMINAL_PALETTE = (
-    "#2e3436",
-    "#cc0000",
-    "#4e9a06",
-    "#c4a000",
-    "#3465a4",
-    "#75507b",
-    "#06989a",
-    "#d3d7cf",
-    "#555753",
-    "#ef2929",
-    "#8ae234",
-    "#fce94f",
-    "#729fcf",
-    "#ad7fa8",
-    "#34e2e2",
-    "#eeeeec",
-)
-
-
 def _apply_recordprep_terminal_theme(terminal: Any) -> None:
     dark = Adw.StyleManager.get_default().get_dark()
     foreground = _rgba_color("#f2f4f8" if dark else "#20242c")
     background = _rgba_color("#3d3d3d" if dark else "#f5f5f5")
-    selection = _rgba_color("#365a7a" if dark else "#c9e6ff")
-    terminal.set_colors(
-        foreground,
-        background,
-        [_rgba_color(spec) for spec in TERMINAL_PALETTE],
-    )
+    terminal.set_colors(foreground, background, [])
     terminal.set_color_foreground(foreground)
     terminal.set_color_background(background)
-    terminal.set_color_highlight(selection)
-    terminal.set_color_highlight_foreground(foreground)
     terminal.set_clear_background(True)
 
 
@@ -6868,6 +6841,10 @@ class RecordPrepWindow(Adw.ApplicationWindow):
                 'RECORDPREP_FURNITURE_STANDALONE': '1' if getattr(self, '_furniture_standalone', False) else '0',
                 "RECORDPREP_PI_PROJECT_DIR": str(PI_PROJECT_DIR),
                 "RECORDPREP_PI_COMMAND_ARGC": str(len(command_argv)),
+                "TERM": "xterm-256color",
+                "COLORTERM": "truecolor",
+                "COLORFGBG": "15;0" if Adw.StyleManager.get_default().get_dark() else "0;15",
+                "RECORDPREP_PI_VTE_STAGE": step_id,
             }
         )
         for index, arg in enumerate(command_argv):

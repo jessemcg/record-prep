@@ -82,6 +82,13 @@ def stage_pi_settings(project_dir: Path, destination: Path, *, skill_commands: b
     if skill_commands:
         # Required by /skill: launches, only in the private app-owned workspace.
         settings = dict(settings, enableSkillCommands=True)
+        # Only the interactive workspace gets Pi's built-in automatic pair.
+        if os.environ.get("RECORDPREP_PI_VTE_STAGE") in {
+            "infer_case", "correct_classification_agent", "detect_transcript_layout",
+            "number_transcript_pages", "build_participant_index", "create_case_overview",
+            "build_source_map",
+        }:
+            settings["theme"] = "light/dark"
     atomic_private_json(destination, settings)
 
 

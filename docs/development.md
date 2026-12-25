@@ -46,7 +46,7 @@ RecordPrep creates one concise, versioned, nonauthoritative case-orientation ove
 
 ## Application icon
 
-The amber document dissolving into pixels represents records becoming useful data.
+The aubergine document dissolving into pixels represents records becoming useful data.
 `recordprep_icon.svg` is the editable 128×128 vector master;
 `recordprep_icon.png` is its transparent 512×512 export used by the desktop
 launcher. `recordprep_icon-symbolic.svg` is the separate 16×16 monochrome companion.

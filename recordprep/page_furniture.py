@@ -123,7 +123,7 @@ def _commit(path, value, guard):
 
 def submission_diagnostic(data, task):
     """Allow only fixed error codes and IDs from the Python worklist."""
-    safe = {'invalid object', 'extra fields', 'invalid reviewed'}
+    safe = {'invalid object', 'extra fields', 'invalid reviewed', 'ignored unassigned group'}
     for field in ('groups', 'lines', 'breaks'):
         safe.add('missing ' + field)
         for key in task.get(field, ()):
@@ -164,12 +164,11 @@ def _validate(phase, answer, groups, lines, breaks, pages):
 
 def assess(root, doc, tables, hashes, groups, numbered, config, generate, stop,
            budget=planner.Budget(), log=print, stats=None):
-    from .furniture_compat import prior_format_config
+    from .furniture_compat import prior_format_configs
     def document_key(settings):
         return c.fingerprint(['document-edges-1', doc, hashes, groups, settings])
     key = document_key(config)
-    previous = prior_format_config(config)
-    prior_key = document_key(previous) if previous is not None else None
+    prior_keys = [document_key(previous) for previous in prior_format_configs(config)]
     work = root / WORK
     work.mkdir(mode=0o700, exist_ok=True)
     _check_directory(work)
@@ -190,7 +189,9 @@ def assess(root, doc, tables, hashes, groups, numbered, config, generate, stop,
             path = work / f'{pin}.json'
             saved = c.optional(read(root), path.relative_to(root).as_posix())
             saved_pin = pin
-            if saved is None and prior_key is not None:
+            for prior_key in prior_keys:
+                if saved is not None:
+                    break
                 saved_pin = c.fingerprint([prior_key, evidence, dependency])
                 saved = c.optional(read(root), (work / f'{saved_pin}.json').relative_to(root).as_posix())
             images, inspected = {}, []
@@ -208,7 +209,7 @@ def assess(root, doc, tables, hashes, groups, numbered, config, generate, stop,
             if saved is not None:
                 if stats is not None:
                     stats['reused'] += 1
-                origin = ' (prior submission format guidance)' if saved_pin != pin else ''
+                origin = ' (prior submission format)' if saved_pin != pin else ''
                 log(f'{label}: reused checkpoint{origin}.')
             else:
                 # The only correction is in the same tool session. Never pay for

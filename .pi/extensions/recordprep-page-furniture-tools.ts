@@ -184,6 +184,18 @@ export default function furniture(pi: ExtensionAPI) {
           }
         }
       }
+      // Sparse analysis only: an unassigned ID cannot authorize a cut. Don't
+      // ask the model to regenerate a complete vote and risk moving the cut
+      // onto a retained line. Never guess a replacement or relax veto checks.
+      if (spec.task.phase === 'analysis' && errors.length === 1 && errors[0] === 'extra groups count 1') {
+        const groups = Object.fromEntries(Object.entries(params.groups!).filter(([id]) => Object.hasOwn(spec.task.groups, id)));
+        const filtered = {...params, groups};
+        if (!issues(spec.task, filtered).length) {
+          params = filtered;
+          errors.length = 0;
+          writeFileSync(spec.candidate + '.issue' + (attempts + 1), 'ignored unassigned group', {mode: 0o600, flag: 'wx'});
+        }
+      }
       if (errors.length) {
         errors.splice(30);
         prior = params;

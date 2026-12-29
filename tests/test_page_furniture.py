@@ -233,15 +233,20 @@ class FurnitureTests(unittest.TestCase):
             self.assertFalse(any(g['basis'] == 'report_counter' for g in groups.values()))
 
     def test_format_hint_resumes_missing_safety_with_original_seals(self):
+        self._resume_missing_safety(1)
+
+    def test_surplus_id_fix_resumes_missing_safety_with_original_seals(self):
+        self._resume_missing_safety(0)
+
+    def _resume_missing_safety(self, revision):
         from unittest.mock import patch
-        from recordprep.furniture_compat import prior_format_config
+        from recordprep.furniture_compat import prior_format_configs
         bundle(self.root, count=4)
         (self.root / 'artifacts/report_boundaries.json').write_text(json.dumps([
             dict(start_page='0001', end_page='0002'), dict(start_page='0003', end_page='0004')]))
         current = stage.configuration(PROJECT)
-        old = prior_format_config(current)
-        self.assertIsNotNone(old)
-        self.assertIsNone(prior_format_config(old))
+        old = list(prior_format_configs(current))[revision]
+        self.assertFalse(list(prior_format_configs(old)))
         def interrupted(task, *args):
             if task['phase'] == 'safety' and '3' in task['breaks']:
                 raise RuntimeError('missing receipt')
@@ -674,6 +679,37 @@ class FurnitureTests(unittest.TestCase):
             result = SummarySkillDeliveryTests().sdk_capture(plan, self.root / 'loop')
         self.assertLessEqual(len(result['turns']), 7)
         self.assertFalse(candidate.exists())
+
+    def test_surplus_analysis_id_never_transfers_a_cut(self):
+        import os
+        from unittest.mock import patch
+        from test_summary_skill_delivery import SummarySkillDeliveryTests
+        candidate = self.root / 'candidate.json'
+        spec = self.root / 'spec.json'
+        task = dict(phase='analysis', breaks=['225'], pages={'225': {}, '226': {}},
+                    groups={'p225l9': 'bottom', 'p226l10': 'bottom'})
+        spec.write_text(json.dumps(dict(task=task, candidate=str(candidate), inspectionBytes=1000)))
+        valid = dict(reviewed=list(task['pages']), breaks={'225': 'ordinary'}, groups={'p225l9': 'pagination'})
+        extra = dict(valid, groups=valid['groups'] | {'private unknown': 'running_footer'})
+        def submit(folder, *answers):
+            frames = [dict(stopReason='toolUse', content=[dict(type='toolCall', id=f'call{i}',
+                      name='submit_furniture', arguments=args)]) for i, args in enumerate(answers)]
+            plan = dict(system='Offline.', skill=str(PROJECT / 'skills' / stage.SKILL / 'SKILL.md'),
+                        extension=str(PROJECT / 'extensions' / stage.EXTENSION), tools=stage.TOOLS.split(','),
+                        launch=f'/skill:{stage.SKILL} Check edges.', frames=frames, bindExtensions=True)
+            with patch.dict(os.environ, {'RECORDPREP_FURNITURE_SPEC': str(spec)}):
+                SummarySkillDeliveryTests().sdk_capture(plan, self.root / folder)
+        submit('single', extra)
+        self.assertEqual(json.loads(candidate.read_text())['answer'], valid)
+        issue = self.root / 'candidate.json.issue1'
+        self.assertEqual(stage.submission_diagnostic(issue.read_bytes(), task), 'ignored unassigned group')
+        issue.unlink()
+        candidate.unlink()
+        # Another defect requires repair. An omitted reviewed line stays retained.
+        submit('repair', dict(extra, breaks={}), dict(extra, groups=extra['groups'] | {'p226l10': 'pagination'}))
+        self.assertFalse(candidate.exists())
+        self.assertIn('missing breaks 225', issue.read_text())
+        self.assertIn('invalid groups p226l10', (self.root / 'candidate.json.issue2').read_text())
 
     def test_safety_all_invalid_votes_get_actionable_correction(self):
         import os
